@@ -56,3 +56,15 @@ func TestNomeSoOuComAspasNaoPergunta(t *testing.T) {
 		t.Fatalf("aspas devia adicionar direto: %q", aviso)
 	}
 }
+
+func TestNormalizaComando(t *testing.T) {
+	casos := map[string]string{
+		"eu": "!eu", "EU": "!eu", "Eu": "!eu", "! Eu": "!Eu",
+		"!eu": "!eu", "!  nao jose": "!nao jose", "eu quero": "eu quero", "!": "!",
+	}
+	for in, esperado := range casos {
+		if got := normalizaComando(in); got != esperado {
+			t.Errorf("normalizaComando(%q) = %q, quero %q", in, got, esperado)
+		}
+	}
+}

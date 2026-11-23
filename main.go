@@ -200,7 +200,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		return
 	}
 	msg := desembrulha(evt.Message)
-	texto := strings.TrimSpace(textoDe(msg))
+	texto := normalizaComando(strings.TrimSpace(textoDe(msg)))
 	campos := strings.Fields(texto)
 	if len(campos) == 0 {
 		return
@@ -209,7 +209,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	remetente := usuarios(evt.Info.Sender, evt.Info.SenderAlt)
 	resposta := 0
 	switch cmd {
-	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!clima":
+	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", "!clima":
 	default:
 		n, err := strconv.Atoi(texto)
 		if err != nil || n <= 0 || strconv.Itoa(n) != texto {
@@ -252,29 +252,67 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	b.mu.Lock()
 	g := b.grupo(chat.String())
 	hoje := b.hoje()
-	v := g.Atual(hoje)
-	pag := ehCobranca(cmd)
+	g.Vigentes(hoje)
+	var pendente *Pendente
+	var escolhido *Alvo
 	if resposta > 0 {
-		if p := b.pendenteDe(chat.String(), remetente); p != nil {
-			pag = p.pag
+		pendente = b.pendenteDe(chat.String(), remetente)
+		if pendente != nil && pendente.etapa == perguntaAlvo {
+			n := resposta
+			total := len(pendente.opcoes)
+			switch {
+			case n >= 1 && n <= total:
+				escolhido = &pendente.opcoes[n-1]
+				cmd, resto, resposta = pendente.cmd, pendente.texto, 0
+				b.esquecer(pendente)
+				pendente = nil
+			case n == total+1:
+				b.esquecer(pendente)
+				b.mu.Unlock()
+				b.responder(chat, cancelado)
+				return
+			default:
+				b.mu.Unlock()
+				b.responder(chat, fmt.Sprintf("Responde com um número de 1 a %d.", total+1))
+				return
+			}
 		}
 	}
 	novaCobranca := false
 	if cmd == "!temquepagar" && g.Pagamento == nil {
-		g.Pagamento, novaCobranca = &Cobranca{}, true
+		g.Pagamento, novaCobranca = &Cobranca{Confirmacao: true}, true
 	}
-	l := listaDe(g, v, todos, pag)
-	if resposta == 0 {
+	var alvo Alvo
+	if resposta > 0 {
+		if pendente != nil {
+			alvo = pendente.alvo
+		}
+	} else {
 		if antiga := b.pendenteDe(chat.String(), remetente); antiga != nil {
 			b.esquecer(antiga)
 		}
+		if escolhido != nil {
+			alvo = *escolhido
+		} else {
+			a, opcoes, rotulos := g.decidirAlvo(cmd, resto, hoje)
+			if len(opcoes) > 0 {
+				b.guardar(&Pendente{chat: chat.String(), ids: remetente, cmd: cmd, texto: resto, etapa: perguntaAlvo, opcoes: opcoes})
+				b.mu.Unlock()
+				b.responder(chat, perguntaAlvoTexto(cmd, rotulos))
+				return
+			}
+			alvo = a
+		}
 	}
+	l := g.lista(alvo, todos)
+	vs := g.voleisDe(alvo)
 	var aviso string
-	publica := true // mostra de novo a lista (do vôlei ou de pagamento)
+	publica := true
 	abortou := cmd == "!abortarmissao" || cmd == "!abortarmissão"
+	var abortadas []*Votacao
 	switch {
 	case resposta > 0:
-		switch p := b.pendenteDe(chat.String(), remetente); {
+		switch p := pendente; {
 		case p == nil:
 			publica = false
 		case p.pag && g.Pagamento == nil:
@@ -284,10 +322,18 @@ func (b *Bot) aoReceber(evt *events.Message) {
 			aviso, publica = b.responderPergunta(p, l, resposta)
 		}
 	case abortou:
-		v = g.Agendar(v, "", hoje)
-		v.Zerar()
-		v.MarcarHora("")
-	case (cmd == "!paguei" || cmd == "!naopaguei" || cmd == "!nãopaguei") && g.Pagamento == nil:
+		hojeData := hoje.Format(formatoData)
+		for _, x := range vs {
+			abortadas = append(abortadas, x)
+			if x.Data == hojeData {
+				x.Nome = ""
+				x.Zerar()
+				x.MarcarHora("")
+			} else {
+				g.Remover(x)
+			}
+		}
+	case (cmd == "!paguei" || cmd == "!naopaguei" || cmd == "!nãopaguei" || cmd == "!vou" || cmd == "!naovou" || cmd == "!ajustado") && g.Pagamento == nil:
 		aviso, publica = semListaDePagamento, false
 	case comNome(cmd) && resto != "":
 		aviso, publica = b.iniciar(chat.String(), remetente, cmd, resto, l)
@@ -296,6 +342,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	case cmd == "!volei" || cmd == "!vôlei":
 		campos := strings.Fields(resto)
 		if len(campos) == 0 {
+			vs = []*Votacao{g.DoDia(hoje)}
 			break
 		}
 		hora, erro, temHora := LerHora(campos[len(campos)-1])
@@ -306,7 +353,9 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		if temHora {
 			campos = campos[:len(campos)-1]
 			if len(campos) == 0 {
-				v.MarcarHora(hora)
+				for _, x := range vs {
+					x.MarcarHora(hora)
+				}
 				break
 			}
 		}
@@ -316,17 +365,23 @@ func (b *Bot) aoReceber(evt *events.Message) {
 				break
 			}
 			nome := strings.TrimFunc(normaliza(strings.Join(campos[:len(campos)-1], " ")), ehAspas)
-			v = g.Agendar(v, normaliza(nome), dia)
+			x := g.DoDia(dia)
+			x.Nome = normaliza(nome)
 			if temHora {
-				v.MarcarHora(hora)
+				x.MarcarHora(hora)
 			}
+			vs = []*Votacao{x}
 			break
 		}
 		switch strings.ToLower(campos[0]) {
 		case "semhora", "semhorario", "semhorário":
-			v.MarcarHora("")
+			for _, x := range vs {
+				x.MarcarHora("")
+			}
 		case "zerar":
-			v.Zerar()
+			for _, x := range vs {
+				x.Zerar()
+			}
 		case "config":
 			aviso, publica = g.Elenco.Config("do Volei", "!add", "!remove"), false
 		case "ajuda", "comandos":
@@ -335,9 +390,19 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	case cmd == "!temquepagar":
 		aviso, publica = b.comandoCobranca(chat.String(), remetente, resto, l, g, hoje, novaCobranca)
 	case cmd == "!paguei":
-		g.Pagamento.Pagar(idsDoRemetente(evt.Info, info.Participants), nome)
+		aviso = g.Pagamento.Pagar(idsDoRemetente(evt.Info, info.Participants), nome)
+		publica = aviso == ""
 	case cmd == "!naopaguei" || cmd == "!nãopaguei":
 		g.Pagamento.Despagar(idsDoRemetente(evt.Info, info.Participants))
+	case cmd == "!vou":
+		aviso = g.Pagamento.Confirmar(idsDoRemetente(evt.Info, info.Participants), nome)
+		publica = aviso == ""
+	case cmd == "!naovou":
+		aviso = g.Pagamento.Desconfirmar(idsDoRemetente(evt.Info, info.Participants))
+		publica = aviso == ""
+	case cmd == "!ajustado":
+		aviso = g.Pagamento.Ajustar(idsDoRemetente(evt.Info, info.Participants))
+		publica = aviso == ""
 	default:
 		r := Vai
 		switch cmd {
@@ -346,34 +411,53 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		case "!talvez":
 			r = Talvez
 		}
-		v.Marcar(idsDoRemetente(evt.Info, info.Participants), nome, r)
+		ids := idsDoRemetente(evt.Info, info.Participants)
+		for _, x := range vs {
+			x.Marcar(ids, nome, r)
+		}
 	}
 	membros := l.membros
-	saida, chamada := "", ""
-	var hist *Historico
+	membrosPag := l.membros
+	if l.outra != nil {
+		membrosPag = l.outra.membros
+	}
+	type publicacao struct {
+		saida, chamada string
+		hist           *Historico
+	}
+	var pubs []publicacao
 	if publica {
 		switch {
 		case abortou:
-			saida, chamada, hist = mensagemAbortada, "*Missão abortada*", &v.Historico
-		case pag:
-			saida, chamada, hist = g.Pagamento.Render(membros, hoje), g.Pagamento.Chamada(), &g.Pagamento.Historico
+			for _, x := range abortadas {
+				pubs = append(pubs, publicacao{mensagemAbortada, "*Missão abortada*", &x.Historico})
+			}
 		default:
-			saida, chamada, hist = v.Render(membros, hoje), v.Chamada(), &v.Historico
+			if alvo.Vol {
+				for _, x := range vs {
+					pubs = append(pubs, publicacao{x.Render(membros, hoje), x.Chamada(), &x.Historico})
+				}
+			}
+			if alvo.Pag && g.Pagamento != nil {
+				pubs = append(pubs, publicacao{g.Pagamento.Render(membrosPag, hoje), g.Pagamento.Chamada(), &g.Pagamento.Historico})
+			}
 		}
-	} else if err := b.Salvar(); err != nil {
-		fmt.Fprintln(os.Stderr, "erro ao salvar:", err)
+	}
+	if len(pubs) == 0 {
+		if err := b.Salvar(); err != nil {
+			fmt.Fprintln(os.Stderr, "erro ao salvar:", err)
+		}
 	}
 	b.mu.Unlock()
 
 	if aviso != "" {
 		b.responder(chat, aviso)
 	}
-	if hist != nil {
-		b.publicar(ctx, chat, eu, hist, saida, chamada)
-		if cmd == "!volei" || cmd == "!vôlei" {
-			// horário dentro das 2h já manda o lembrete na hora
-			b.lembrarAgora()
-		}
+	for _, p := range pubs {
+		b.publicar(ctx, chat, eu, p.hist, p.saida, p.chamada)
+	}
+	if len(pubs) > 0 && (cmd == "!volei" || cmd == "!vôlei") {
+		b.lembrarAgora()
 	}
 }
 
@@ -397,6 +481,9 @@ func (b *Bot) comandoCobranca(chat string, ids []string, resto string, l *Lista,
 	}
 	switch sub {
 	case "":
+		if erro := g.Pagamento.Iniciar(); erro != "" {
+			return erro, false
+		}
 		return "", true
 	case "add", "adicionar", "remove", "remover":
 		cmd := cmdPagAdd
@@ -490,21 +577,24 @@ func (b *Bot) lembrarAgora() {
 	}
 	agora := time.Now()
 	b.mu.Lock()
-	pendentes := map[string]*Votacao{}
+	type lembreteDevido struct {
+		chat string
+		v    *Votacao
+	}
+	var pendentes []lembreteDevido
 	for chat, g := range b.grupos {
-		if len(g.Votacoes) == 0 {
-			continue
-		}
-		v := g.Votacoes[0]
-		inicio, ok := v.Inicio(b.fuso)
-		if ok && !v.Lembrado && !agora.Before(inicio.Add(-antecedencia)) && agora.Before(inicio) {
-			pendentes[chat] = v
+		for _, v := range g.Votacoes {
+			inicio, ok := v.Inicio(b.fuso)
+			if ok && !v.Lembrado && !agora.Before(inicio.Add(-antecedencia)) && agora.Before(inicio) {
+				pendentes = append(pendentes, lembreteDevido{chat, v})
+			}
 		}
 	}
 	b.mu.Unlock()
 
 	ctx := context.Background()
-	for chat, v := range pendentes {
+	for _, devido := range pendentes {
+		chat, v := devido.chat, devido.v
 		jid, err := types.ParseJID(chat)
 		if err != nil {
 			continue
@@ -518,7 +608,7 @@ func (b *Bot) lembrarAgora() {
 
 		b.mu.Lock()
 		g := b.grupos[chat]
-		if len(g.Votacoes) == 0 || g.Votacoes[0] != v || v.Lembrado {
+		if !g.tem(v) || v.Lembrado {
 			b.mu.Unlock()
 			continue
 		}
@@ -629,4 +719,18 @@ func (b *Bot) responder(chat types.JID, texto string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "erro ao enviar:", err)
 	}
+}
+
+// normalizaComando aceita variações do !eu: "eu"/"EU" sozinho (sem !) e "! eu"
+// (com espaço depois do !), que viram "!eu" (o resto da mensagem é preservado).
+func normalizaComando(texto string) string {
+	if strings.EqualFold(texto, "eu") {
+		return "!eu"
+	}
+	if strings.HasPrefix(texto, "!") {
+		if resto := strings.TrimSpace(texto[1:]); resto != texto[1:] && resto != "" {
+			return "!" + resto
+		}
+	}
+	return texto
 }

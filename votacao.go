@@ -27,20 +27,24 @@ const mensagemAjuda = "🏐 *Comandos do bot do Volei*\n\n" +
 	"Nome com várias palavras sem aspas (`!eu irmao da luana`): o bot pergunta se é uma pessoa só ou várias e você responde com o número da opção. Se a pessoa não estiver na lista, ele pergunta se é pra adicionar (e dá pra cancelar). Vale pra `!add`, `!remove`, `!paguei`, `!naopaguei` e `!temquepagar add/remove` também.\n" +
 	"Dá pra trocar a resposta quantas vezes quiser, vale a última.\n\n" +
 	"*Lista*\n" +
-	"• `!volei` — mostra a lista (a de hoje, ou a do dia marcado)\n" +
-	"• `!volei 17/09` — monta a lista pro dia 17/09. Ela vale até esse dia acabar; trocar de data começa do zero\n" +
+	"• `!volei` — mostra (ou cria) a lista de hoje\n" +
+	"• `!volei 17/09` — cria a lista do dia 17/09 sem mexer nas outras. Ela vale até esse dia acabar. Pode ter vários voleis ao mesmo tempo\n" +
 	"• `!volei churrasco 17/09` — mesma coisa, com outro nome no título\n" +
 	"• `!volei 17/09 19h` ou `!volei 19h` — marca o horário (vale `19h`, `19h30`, `19:30`). 2h antes o bot marca quem ainda não respondeu, e avisa a previsão de chuva 1h antes (e alerta com 2h a 4h se a chance for grande)\n" +
 	"• `!clima` — mostra na hora a previsão de chuva pro horário marcado\n" +
 	"• `!volei semhora` — tira o horário (e o lembrete e a previsão)\n" +
 	"• `!volei zerar` — limpa as respostas, mantendo dia e nome\n" +
-	"• `!abortarmissao` — cancela o evento e volta pro vôlei de hoje, do zero\n\n" +
+	"• `!abortarmissao` — cancela o evento (o de hoje volta do zero; o de outro dia some)\n" +
+	"Com mais de um vôlei, `!eu`, `!nao`, `!talvez`, `!volei 19h`, `!volei zerar` e `!abortarmissao` perguntam pra qual evento vale (ou se é pra todos). Com lista de pagamento aberta, `!add` e `!remove` perguntam se é pro vôlei, pro pagamento ou pros dois.\n\n" +
 	"*Pagamento* (lista própria, separada do `!volei`)\n" +
-	"• `!temquepagar` — cria a lista de pagamento do grupo (ou mostra a que já existe). Todo mundo do grupo começa com 💸 (falta pagar)\n" +
-	"• `!temquepagar 82,20` — define o valor por pessoa\n" +
-	"• `!temquepagar 82,20 fulano@email.com \"Fulano de Tal\"` — idem, com a chave Pix e o nome de quem recebe\n" +
-	"• `!temquepagar churrasco 17/09 82,20 chave \"Nome\"` — idem, com título e data. Tudo é opcional, nessa ordem, e o que não vier fica como estava\n" +
-	"• `!paguei` / `!paguei Fulano` — marca que pagou (💰)\n" +
+	"• `!temquepagar` — cria a lista de pagamento em *modo confirmação*. Mandar de novo, com valor total e pelo menos uma confirmação, começa a *cobrança*\n" +
+	"• `!vou` / `!vou Fulano` — confirma presença; o valor por pessoa é o total dividido pelos confirmados e muda conforme entra gente (também na cobrança)\n" +
+	"• `!naovou` / `!naovou Fulano` — tira a confirmação (quem já pagou só sai depois do `!naopaguei`)\n" +
+	"• `!temquepagar 400` — define o valor *total* a dividir\n" +
+	"• `!temquepagar 400 fulano@email.com \"Fulano de Tal\"` — idem, com a chave Pix e o nome de quem recebe\n" +
+	"• `!temquepagar churrasco 17/09 400 chave \"Nome\"` — idem, com título e data. Tudo é opcional, nessa ordem, e o que não vier fica como estava\n" +
+	"• `!paguei` / `!paguei Fulano` — marca que pagou (💰), só na cobrança\n" +
+	"• `!ajustado` / `!ajustado Fulano` — quando o valor muda depois do pagamento, o nome mostra quanto pagar a mais ou devolver; `!ajustado` registra que o acerto foi feito\n" +
 	"• `!naopaguei` / `!naopaguei Fulano` — desfaz (volta pra 💸)\n" +
 	"• `!temquepagar add Fulano` / `!temquepagar remove Fulano` — quem entra e quem sai da lista de pagamento (não mexe na lista do vôlei)\n" +
 	"• `!temquepagar config` — mostra quem foi tirado e quem foi incluído à mão\n" +
@@ -378,36 +382,67 @@ func (v *Votacao) Lembrete(pendentes []Membro) (string, []string) {
 	return b.String(), jids
 }
 
-// Atual devolve a votação que ainda vale: a de hoje ou a de um dia marcado
-// mais pra frente com !volei 17/09. Passou o dia, começa uma nova pra hoje.
-func (g *Grupo) Atual(hoje time.Time) *Votacao {
+// Vigentes devolve as votações que ainda valem, da mais próxima pra mais
+// distante: a de hoje e as de dias marcados mais pra frente com !volei 17/09.
+// Passou o dia, ela some; sem nenhuma, começa uma nova pra hoje.
+func (g *Grupo) Vigentes(hoje time.Time) []*Votacao {
 	dia, data := hoje.Format(formatoDia), hoje.Format(formatoData)
-	var v *Votacao
+	var out []*Votacao
 	for _, x := range g.Votacoes {
 		if x.Data == "" && x.Dia == dia {
 			x.Data = data
 		}
 		if x.Data >= data {
-			v = x
-			break
+			out = append(out, x)
 		}
 	}
-	if v == nil {
-		v = &Votacao{Dia: dia, Data: data}
+	if len(out) == 0 {
+		out = []*Votacao{{Dia: dia, Data: data}}
 	}
-	g.Votacoes = []*Votacao{v}
+	g.Votacoes = out
+	g.ordenar()
+	return g.Votacoes
+}
+
+func (g *Grupo) ordenar() {
+	sort.SliceStable(g.Votacoes, func(i, j int) bool { return g.Votacoes[i].Data < g.Votacoes[j].Data })
+}
+
+func (g *Grupo) Atual(hoje time.Time) *Votacao {
+	return g.Vigentes(hoje)[0]
+}
+
+// DoDia devolve a votação desse dia, criando uma nova (do zero) se ainda não
+// existe. As outras continuam como estavam.
+func (g *Grupo) DoDia(dia time.Time) *Votacao {
+	data := dia.Format(formatoData)
+	for _, x := range g.Votacoes {
+		if x.Data == data {
+			return x
+		}
+	}
+	v := &Votacao{Dia: dia.Format(formatoDia), Data: data}
+	g.Votacoes = append(g.Votacoes, v)
+	g.ordenar()
 	return v
 }
 
-// Agendar troca a votação pra outro dia (começando do zero) ou só renomeia se
-// o dia é o mesmo. As mensagens passam junto pra lista antiga apontar pra nova.
-func (g *Grupo) Agendar(v *Votacao, nome string, dia time.Time) *Votacao {
-	if data := dia.Format(formatoData); v.Data != data {
-		v = &Votacao{Dia: dia.Format(formatoDia), Data: data, Historico: v.Historico}
-		g.Votacoes = []*Votacao{v}
+func (g *Grupo) Remover(v *Votacao) {
+	for i, x := range g.Votacoes {
+		if x == v {
+			g.Votacoes = append(g.Votacoes[:i], g.Votacoes[i+1:]...)
+			return
+		}
 	}
-	v.Nome = nome
-	return v
+}
+
+func (g *Grupo) tem(v *Votacao) bool {
+	for _, x := range g.Votacoes {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *Votacao) Evento() string {
@@ -480,9 +515,10 @@ func (v *Votacao) Marcar(ids []string, nome string, r Resposta) {
 }
 
 type linha struct {
-	ids   []string
-	nome  string
-	marca string
+	ids     []string
+	nome    string
+	marca   string
+	detalhe string
 }
 
 var semAcento = strings.NewReplacer(

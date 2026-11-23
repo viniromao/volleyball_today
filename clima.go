@@ -223,16 +223,14 @@ func (b *Bot) climaAgora() {
 	b.mu.Lock()
 	var avisos []avisoClima
 	for chat, g := range b.grupos {
-		if len(g.Votacoes) == 0 {
-			continue
-		}
-		v := g.Votacoes[0]
-		inicio, ok := v.Inicio(b.fuso)
-		if !ok {
-			continue
-		}
-		if k := JanelaClima(agora, inicio); k > 0 && v.ChuvaAvisos&(1<<k) == 0 {
-			avisos = append(avisos, avisoClima{chat, v, inicio, k})
+		for _, v := range g.Votacoes {
+			inicio, ok := v.Inicio(b.fuso)
+			if !ok {
+				continue
+			}
+			if k := JanelaClima(agora, inicio); k > 0 && v.ChuvaAvisos&(1<<k) == 0 {
+				avisos = append(avisos, avisoClima{chat, v, inicio, k})
+			}
 		}
 	}
 	b.mu.Unlock()
@@ -251,7 +249,7 @@ func (b *Bot) climaAgora() {
 
 		b.mu.Lock()
 		g := b.grupos[a.chat]
-		if len(g.Votacoes) == 0 || g.Votacoes[0] != a.v || a.v.ChuvaAvisos&(1<<a.k) != 0 {
+		if !g.tem(a.v) || a.v.ChuvaAvisos&(1<<a.k) != 0 {
 			b.mu.Unlock()
 			continue
 		}
@@ -282,13 +280,22 @@ func (b *Bot) climaAgora() {
 func (b *Bot) climaSobDemanda(chat types.JID) {
 	b.mu.Lock()
 	var v *Votacao
-	if g, ok := b.grupos[chat.String()]; ok && len(g.Votacoes) > 0 {
-		v = g.Votacoes[0]
-	}
 	var inicio time.Time
 	var ok bool
-	if v != nil {
-		inicio, ok = v.Inicio(b.fuso)
+	if g, existe := b.grupos[chat.String()]; existe {
+		agora := time.Now()
+		for _, x := range g.Votacoes {
+			i, tem := x.Inicio(b.fuso)
+			if !tem {
+				continue
+			}
+			if !ok || (!agora.Before(inicio) && agora.Before(i)) {
+				v, inicio, ok = x, i, true
+			}
+			if agora.Before(inicio) {
+				break
+			}
+		}
 	}
 	b.mu.Unlock()
 

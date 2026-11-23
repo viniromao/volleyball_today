@@ -15,6 +15,7 @@ type etapa int
 const (
 	perguntaFormato etapa = iota
 	perguntaCriar
+	perguntaAlvo
 )
 
 // Pendente é uma pergunta que o bot fez e está esperando a resposta
@@ -26,6 +27,9 @@ type Pendente struct {
 	palavras string
 	etapa    etapa
 	pag      bool // a pergunta é sobre a lista de pagamento
+	alvo     Alvo
+	texto    string
+	opcoes   []Alvo
 	nomes    []string
 	faltam   []string
 	criar    []string
@@ -39,7 +43,10 @@ type Lista struct {
 	e       *Elenco
 	r       Respostas
 	v       *Votacao
+	vs      []*Votacao
 	c       *Cobranca
+	outra   *Lista
+	alvo    Alvo
 	todos   []Membro
 	membros []Membro
 }
@@ -47,7 +54,7 @@ type Lista struct {
 // ehCobranca diz se o comando mexe na lista de pagamento.
 func ehCobranca(cmd string) bool {
 	switch cmd {
-	case "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", cmdPagAdd, cmdPagRemove:
+	case "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", cmdPagAdd, cmdPagRemove:
 		return true
 	}
 	return false
@@ -77,7 +84,7 @@ func listaDe(g *Grupo, v *Votacao, todos []Membro, pag bool) *Lista {
 
 func comNome(cmd string) bool {
 	switch cmd {
-	case "!add", "!remove", cmdPagAdd, cmdPagRemove, "!eu", "!nao", "!não", "!talvez", "!paguei", "!naopaguei", "!nãopaguei":
+	case "!add", "!remove", cmdPagAdd, cmdPagRemove, "!eu", "!nao", "!não", "!talvez", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado":
 		return true
 	}
 	return false
@@ -86,7 +93,7 @@ func comNome(cmd string) bool {
 // podeCriar diz se o comando oferece adicionar quem não está na lista.
 func podeCriar(cmd string) bool {
 	switch cmd {
-	case "!eu", "!nao", "!não", "!talvez", "!paguei":
+	case "!eu", "!nao", "!não", "!talvez", "!paguei", "!vou":
 		return true
 	}
 	return false
@@ -153,7 +160,7 @@ func (b *Bot) iniciar(chat string, ids []string, cmd, resto string, l *Lista) (s
 	if len(nomes) == 0 {
 		return pedirNome(cmd), false
 	}
-	p := &Pendente{chat: chat, ids: ids, cmd: cmd, palavras: resto, pag: ehCobranca(cmd)}
+	p := &Pendente{chat: chat, ids: ids, cmd: cmd, palavras: resto, pag: ehCobranca(cmd), alvo: l.alvo}
 	if len(nomes) > 1 && !strings.ContainsFunc(resto, ehAspas) {
 		p.etapa = perguntaFormato
 		b.guardar(p)
@@ -253,7 +260,15 @@ func (l *Lista) executar(cmd string, nomes, criar []string) (string, bool) {
 		}
 		l.membros = l.e.Ajustar(l.todos)
 	}
-	return strings.Join(erros, "\n"), len(erros) < len(nomes)
+	mudou := len(erros) < len(nomes)
+	if l.outra != nil {
+		aviso, mudouOutra := l.outra.executar(cmd, nomes, criar)
+		if aviso != "" {
+			erros = append(erros, aviso)
+		}
+		mudou = mudou || mudouOutra
+	}
+	return strings.Join(erros, "\n"), mudou
 }
 
 func (l *Lista) marcar(cmd, nome string, criar []string) string {
@@ -271,15 +286,26 @@ func (l *Lista) marcar(cmd, nome string, criar []string) string {
 	}
 	switch cmd {
 	case "!paguei":
-		l.c.Pagar(ids, "")
+		return l.c.Pagar(ids, "")
 	case "!naopaguei", "!nãopaguei":
 		l.c.Despagar(ids)
-	case "!nao", "!não":
-		l.v.Marcar(ids, "", NaoVai)
-	case "!talvez":
-		l.v.Marcar(ids, "", Talvez)
+	case "!vou":
+		return l.c.Confirmar(ids, "")
+	case "!naovou":
+		return l.c.Desconfirmar(ids)
+	case "!ajustado":
+		return l.c.Ajustar(ids)
 	default:
-		l.v.Marcar(ids, "", Vai)
+		r := Vai
+		switch cmd {
+		case "!nao", "!não":
+			r = NaoVai
+		case "!talvez":
+			r = Talvez
+		}
+		for _, v := range l.voleis() {
+			v.Marcar(ids, "", r)
+		}
 	}
 	return ""
 }

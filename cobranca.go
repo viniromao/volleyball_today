@@ -10,14 +10,17 @@ import (
 )
 
 const (
-	pago       = "💰"
-	faltaPagar = "💸"
+	pago         = "💰"
+	faltaPagar   = "💸"
+	confirmouVai = "✅"
+	naoConfirmou = "▫️"
 )
 
 // Pagante é quem já pagou. Quem não está na lista de pagantes está com 💸.
 type Pagante struct {
 	IDs  []string `json:"ids"`
 	Nome string   `json:"nome"`
+	Pago int      `json:"pago,omitempty"`
 }
 
 // Cobranca é a lista de pagamento do grupo, separada da lista do vôlei: tem
@@ -31,6 +34,11 @@ type Cobranca struct {
 	Pix        string    `json:"pix,omitempty"`
 	Favorecido string    `json:"favorecido,omitempty"`
 	Pagantes   []Pagante `json:"pagantes,omitempty"`
+
+	Confirmacao bool      `json:"confirmacao,omitempty"`
+	Cobrando    bool      `json:"cobrando,omitempty"`
+	Total       string    `json:"total,omitempty"`
+	Confirmados []Pagante `json:"confirmados,omitempty"`
 	Elenco
 	Historico
 }
@@ -86,7 +94,11 @@ func (c *Cobranca) Configurar(args string, hoje time.Time) string {
 		c.Dia, c.Data = dia, data
 	}
 	if valor != "" {
-		c.Valor = valor
+		if c.Confirmacao {
+			c.Total = valor
+		} else {
+			c.Valor = valor
+		}
 	}
 	if i < len(campos) {
 		c.Pix = campos[i]
@@ -142,11 +154,21 @@ func (c *Cobranca) indice(ids []string) int {
 }
 
 // Pagar marca que a pessoa pagou.
-func (c *Cobranca) Pagar(ids []string, nome string) {
+func (c *Cobranca) Pagar(ids []string, nome string) string {
+	valor := 0
+	if c.Confirmacao {
+		if !c.Cobrando {
+			return "Ainda estamos na confirmação. Quando o organizador mandar `!temquepagar` a cobrança começa."
+		}
+		if c.indiceConfirmado(ids) < 0 {
+			return "Quem não confirmou com `!vou` não entra na cobrança. Manda `!vou` primeiro."
+		}
+		valor, _ = c.valorPessoa()
+	}
 	i := c.indice(ids)
 	if i < 0 {
-		c.Pagantes = append(c.Pagantes, Pagante{IDs: ids, Nome: nome})
-		return
+		c.Pagantes = append(c.Pagantes, Pagante{IDs: ids, Nome: nome, Pago: valor})
+		return ""
 	}
 	p := &c.Pagantes[i]
 	for _, id := range ids {
@@ -157,6 +179,101 @@ func (c *Cobranca) Pagar(ids []string, nome string) {
 	if nome != "" {
 		p.Nome = nome
 	}
+	return ""
+}
+
+func (c *Cobranca) indiceConfirmado(ids []string) int {
+	for i := range c.Confirmados {
+		if temAlgum(c.Confirmados[i].IDs, ids) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (c *Cobranca) Confirmar(ids []string, nome string) string {
+	if !c.Confirmacao {
+		return "Essa lista de pagamento não tem confirmação. Use `!paguei`."
+	}
+	i := c.indiceConfirmado(ids)
+	if i < 0 {
+		c.Confirmados = append(c.Confirmados, Pagante{IDs: ids, Nome: nome})
+		return ""
+	}
+	p := &c.Confirmados[i]
+	for _, id := range ids {
+		if !contem(p.IDs, id) {
+			p.IDs = append(p.IDs, id)
+		}
+	}
+	if nome != "" {
+		p.Nome = nome
+	}
+	return ""
+}
+
+func (c *Cobranca) Desconfirmar(ids []string) string {
+	if !c.Confirmacao {
+		return "Essa lista de pagamento não tem confirmação."
+	}
+	if c.indice(ids) >= 0 {
+		return "Quem já pagou só sai depois de devolver o valor e mandar `!naopaguei`."
+	}
+	if i := c.indiceConfirmado(ids); i >= 0 {
+		c.Confirmados = append(c.Confirmados[:i], c.Confirmados[i+1:]...)
+	}
+	return ""
+}
+
+func (c *Cobranca) Ajustar(ids []string) string {
+	if !c.Confirmacao || !c.Cobrando {
+		return "Só dá pra ajustar durante a cobrança."
+	}
+	i := c.indice(ids)
+	if i < 0 {
+		return "Quem não pagou ainda não tem ajuste. Manda `!paguei`."
+	}
+	valor, _ := c.valorPessoa()
+	c.Pagantes[i].Pago = valor
+	return ""
+}
+
+func (c *Cobranca) Iniciar() string {
+	if !c.Confirmacao || c.Cobrando {
+		return ""
+	}
+	if _, ok := lerValor(c.Total); !ok || c.Total == "" {
+		return "Antes de começar a cobrança define o valor total: `!temquepagar 400`."
+	}
+	if len(c.Confirmados) == 0 {
+		return "Ninguém confirmou ainda. Quem vai manda `!vou`."
+	}
+	c.Cobrando = true
+	return ""
+}
+
+func (c *Cobranca) valorPessoa() (int, bool) {
+	if !c.Confirmacao {
+		centavos, ok := lerValor(c.Valor)
+		return centavos, ok && c.Valor != ""
+	}
+	total, ok := lerValor(c.Total)
+	if !ok || c.Total == "" || len(c.Confirmados) == 0 {
+		return 0, false
+	}
+	n := len(c.Confirmados)
+	return (total + n - 1) / n, true
+}
+
+func (c *Cobranca) detalheAjuste(p Pagante) string {
+	atual, ok := c.valorPessoa()
+	if !ok || p.Pago == 0 || p.Pago == atual {
+		return ""
+	}
+	if atual > p.Pago {
+		return fmt.Sprintf("pagar mais %s", reais(atual-p.Pago))
+	}
+	return fmt.Sprintf("devolver %s", reais(p.Pago-atual))
 }
 
 // Despagar desfaz um !paguei: a pessoa volta pra 💸.
@@ -167,12 +284,59 @@ func (c *Cobranca) Despagar(ids []string) {
 }
 
 // Desmarcar é o que o remove faz ao tirar alguém da lista.
-func (c *Cobranca) Desmarcar(ids []string) { c.Despagar(ids) }
+func (c *Cobranca) Desmarcar(ids []string) {
+	c.Despagar(ids)
+	if i := c.indiceConfirmado(ids); i >= 0 {
+		c.Confirmados = append(c.Confirmados[:i], c.Confirmados[i+1:]...)
+	}
+}
 
 // Zerar desmarca todos os pagamentos, mantendo título, valor e Pix.
 func (c *Cobranca) Zerar() { c.Pagantes = nil }
 
+func (c *Cobranca) linhaConfirmada(p Pagante, nomeMembro string) linha {
+	nome := p.Nome
+	if nome == "" {
+		nome = nomeMembro
+	}
+	ln := linha{ids: p.IDs, nome: nome, marca: confirmouVai}
+	if c.Cobrando {
+		ln.marca = faltaPagar
+		if i := c.indice(p.IDs); i >= 0 {
+			ln.marca = pago
+			ln.detalhe = c.detalheAjuste(c.Pagantes[i])
+		}
+	}
+	return ln
+}
+
+func (c *Cobranca) linhasConfirmacao(membros []Membro) []linha {
+	var out []linha
+	vistos := map[int]bool{}
+	for _, m := range membros {
+		i := c.indiceConfirmado(m.IDs)
+		if i < 0 {
+			if !m.Proprio {
+				out = append(out, linha{ids: m.IDs, nome: m.Nome, marca: naoConfirmou})
+			}
+			continue
+		}
+		vistos[i] = true
+		out = append(out, c.linhaConfirmada(c.Confirmados[i], m.Nome))
+	}
+	for i, p := range c.Confirmados {
+		if !vistos[i] {
+			out = append(out, c.linhaConfirmada(p, ""))
+		}
+	}
+	ordena(out)
+	return out
+}
+
 func (c *Cobranca) linhas(membros []Membro) []linha {
+	if c.Confirmacao {
+		return c.linhasConfirmacao(membros)
+	}
 	// O dono da conta do bot não aparece, a não ser que ninguém mais esteja
 	// na lista (grupo só com ele): aí a lista não pode ficar vazia.
 	incluiProprio := true
@@ -215,20 +379,12 @@ func (c *Cobranca) Chamada() string {
 }
 
 func (c *Cobranca) Render(membros []Membro, hoje time.Time) string {
+	if c.Confirmacao {
+		return c.renderConfirmacao(membros, hoje)
+	}
 	linhas := c.linhas(membros)
 
-	titulo := "Pagamento"
-	if c.Nome != "" {
-		titulo += " — " + c.Nome
-	}
-	if c.Dia != "" {
-		quando := "Dia " + c.Dia
-		if c.Data == hoje.Format(formatoData) {
-			quando = "Hoje " + quando
-		}
-		titulo += " — " + quando
-	}
-
+	titulo := c.titulo(hoje)
 	var b strings.Builder
 	fmt.Fprintf(&b, "💰 *%s*\n", titulo)
 	if c.Valor != "" {
@@ -253,4 +409,87 @@ func (c *Cobranca) Render(membros []Membro, hoje time.Time) string {
 	}
 	b.WriteString("\nQuem já pagou manda `!paguei` (ou `!paguei Fulano` pra marcar outra pessoa).")
 	return b.String()
+}
+
+func (c *Cobranca) titulo(hoje time.Time) string {
+	titulo := "Pagamento"
+	if c.Nome != "" {
+		titulo += " — " + c.Nome
+	}
+	if c.Dia != "" {
+		quando := "Dia " + c.Dia
+		if c.Data == hoje.Format(formatoData) {
+			quando = "Hoje " + quando
+		}
+		titulo += " — " + quando
+	}
+	return titulo
+}
+
+func (c *Cobranca) renderConfirmacao(membros []Membro, hoje time.Time) string {
+	linhas := c.linhasConfirmacao(membros)
+	var b strings.Builder
+	fmt.Fprintf(&b, "💰 *%s*\n", c.titulo(hoje))
+	if c.Cobrando {
+		b.WriteString("Cobrança aberta\n")
+	} else {
+		b.WriteString("Confirmação de presença\n")
+	}
+	n := len(c.Confirmados)
+	if total, ok := lerValor(c.Total); ok && c.Total != "" {
+		fmt.Fprintf(&b, "Total %s · %d %s", reais(total), n, plural(n, "pessoa", "pessoas"))
+		if v, ok := c.valorPessoa(); ok {
+			fmt.Fprintf(&b, " · *%s por pessoa*", reais(v))
+		}
+		b.WriteString("\n")
+	} else {
+		b.WriteString("Valor total ainda não definido (`!temquepagar 400`)\n")
+	}
+	if c.Pix != "" {
+		fmt.Fprintf(&b, "Pix %s", c.Pix)
+		if c.Favorecido != "" {
+			fmt.Fprintf(&b, " (%s)", c.Favorecido)
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+	conta := map[string]int{}
+	ajustes := 0
+	arrecadado := 0
+	for _, ln := range linhas {
+		if c.Cobrando && ln.marca == naoConfirmou {
+			continue
+		}
+		fmt.Fprintf(&b, "%s %s", ln.marca, ln.nome)
+		if ln.detalhe != "" {
+			fmt.Fprintf(&b, " (%s)", ln.detalhe)
+			ajustes++
+		}
+		b.WriteString("\n")
+		conta[ln.marca]++
+	}
+	for _, p := range c.Pagantes {
+		arrecadado += p.Pago
+	}
+	if c.Cobrando {
+		fmt.Fprintf(&b, "\n📊 *Resumo*\n💰 Pagaram: %d\n💸 Faltam pagar: %d\n", conta[pago], conta[faltaPagar])
+		if ajustes > 0 {
+			fmt.Fprintf(&b, "🔁 Ajustes pendentes: %d\n", ajustes)
+		}
+		if total, ok := lerValor(c.Total); ok {
+			fmt.Fprintf(&b, "💵 Arrecadado: %s de %s\n", reais(arrecadado), reais(total))
+		}
+		b.WriteString("\nQuem já pagou manda `!paguei` (ou `!paguei Fulano`). Quando acertar a diferença de um ajuste, manda `!ajustado`. Quem entrou depois manda `!vou`.")
+	} else {
+		fmt.Fprintf(&b, "\n📊 *Resumo*\n✅ Confirmados: %d\n", conta[confirmouVai])
+		b.WriteString("\nQuem vai manda `!vou` (`!naovou` pra sair). O valor por pessoa muda conforme entra gente. Quando a lista fechar, manda `!temquepagar` pra começar a cobrança.")
+	}
+	return b.String()
+}
+
+func plural(n int, um, varios string) string {
+	if n == 1 {
+		return um
+	}
+	return varios
 }
