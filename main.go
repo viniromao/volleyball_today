@@ -790,6 +790,10 @@ func (b *Bot) membros(ctx context.Context, participantes []types.GroupParticipan
 		if temAlgum(ids, proprios) {
 			m.Proprio = true
 			eu = p.JID.ToNonAD()
+			// o WhatsApp não costuma guardar o próprio contato: usa o nome do perfil.
+			if nome := strings.TrimSpace(b.cli.Store.PushName); nome != "" && (m.Nome == "Sem nome" || strings.HasPrefix(m.Nome, "+")) {
+				m.Nome = nome
+			}
 		}
 		out = append(out, m)
 	}

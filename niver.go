@@ -151,14 +151,12 @@ type pessoaNiver struct {
 
 // pessoasNiver junta quem aparece na lista do vôlei (membros, sem os
 // removidos, mais os incluídos à mão) e quem foi cadastrado só pelo nome.
-// Quem tem data mas saiu do grupo não aparece.
+// Quem tem data mas saiu do grupo não aparece. O dono do bot (Proprio)
+// entra: ele também faz aniversário.
 func (g *Grupo) pessoasNiver(todos []Membro) []pessoaNiver {
 	var out []pessoaNiver
 	usados := map[int]bool{}
 	for _, m := range g.Ajustar(todos) {
-		if m.Proprio {
-			continue
-		}
 		p := pessoaNiver{m: m}
 		if i := g.niverDe(m.IDs); i >= 0 {
 			p.niver = &g.Nivers[i]

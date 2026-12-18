@@ -80,7 +80,7 @@ func TestListaNiverMarcaQuemFalta(t *testing.T) {
 	g.cadastrarNiver([]string{"1"}, "Luana", 10, 1)
 	g.cadastrarNiver([]string{idExtra("Tia")}, "Tia", 20, 12)
 	l := g.ListaNiver(todos, hoje)
-	if !strings.Contains(l, "🔴 Jose") || strings.Contains(l, "Bot") {
+	if !strings.Contains(l, "🔴 Jose") || !strings.Contains(l, "🔴 Bot") {
 		t.Fatalf("lista %q", l)
 	}
 	if strings.Index(l, "Tia") > strings.Index(l, "Luana") {
