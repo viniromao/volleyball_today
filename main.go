@@ -120,6 +120,7 @@ func main() {
 
 	go bot.lembrar()
 	go bot.avisarClima()
+	go bot.aniversarios()
 
 	fmt.Println("🏐 bot do vôlei de hoje no ar. manda !volei no grupo. ctrl+c pra sair.")
 	c := make(chan os.Signal, 1)
@@ -209,7 +210,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	remetente := usuarios(evt.Info.Sender, evt.Info.SenderAlt)
 	resposta := 0
 	switch cmd {
-	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", "!clima":
+	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", "!clima", "!niver":
 	default:
 		n, err := strconv.Atoi(texto)
 		if err != nil || n <= 0 || strconv.Itoa(n) != texto {
@@ -247,6 +248,17 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	nome := evt.Info.PushName
 	if nome == "" {
 		nome = b.nomeDe(ctx, evt.Info.Sender, evt.Info.SenderAlt)
+	}
+
+	if cmd == "!niver" {
+		b.mu.Lock()
+		texto := b.grupo(chat.String()).comandoNiver(resto, idsDoRemetente(evt.Info, info.Participants), nome, todos, b.hoje())
+		if err := b.Salvar(); err != nil {
+			fmt.Fprintln(os.Stderr, "erro ao salvar:", err)
+		}
+		b.mu.Unlock()
+		b.responder(chat, texto)
+		return
 	}
 
 	b.mu.Lock()

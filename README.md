@@ -57,6 +57,9 @@ Mesmo mecanismo do `copa-volei-bot`: conecta como **aparelho conectado** usando
 | `!add Jose` / `!add "Jose Maria"` | adiciona um nome que não está no grupo, ou põe de volta quem foi removido |
 | `!remove Jose` / `!remove "Jose Maria"` | tira alguém da lista de vez (ou apaga um nome adicionado com `!add`) |
 | `!volei config` | mostra quem está fora da lista e quem foi incluído à mão |
+| `!niver 26/11` | cadastra o seu aniversário |
+| `!niver Fulano 26/11` | cadastra o de outra pessoa (quem não está no grupo entra só pelo nome) |
+| `!niver` | lista os aniversários, com 🔴 em quem ainda não cadastrou |
 
 `!eu`, `!nao` e `!talvez` trocam a resposta quantas vezes a pessoa quiser — vale sempre a
 última.
@@ -234,3 +237,10 @@ Com horário marcado, o bot consulta o [Open-Meteo](https://open-meteo.com) (gr�
 
 Cada janela avisa uma vez só; trocar o horário recomeça. Sem horário, não manda nada.
 Por padrão usa as coordenadas de Presidente Altino (Osasco) e as mensagens dizem que a previsão é de lá; dá pra trocar com `VOLEI_LAT`, `VOLEI_LON` e `VOLEI_LOCAL`.
+
+## Aniversários
+
+Todo dia 1, às 9h (fuso de `VOLEI_TZ`), o bot manda a lista de quem faz
+aniversário no mês, e no dia do aniversário dá os parabéns marcando a pessoa.
+Quem nasceu em 29/02 comemora em 28/02 nos anos que não são bissextos. Cada aviso
+sai uma vez só por grupo, mesmo se o bot reiniciar.
