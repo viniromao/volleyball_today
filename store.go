@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func (b *Bot) arquivo() string {
@@ -24,6 +25,7 @@ func (b *Bot) Carregar() error {
 	hoje := b.hoje().Format(formatoData)
 	for _, g := range b.grupos {
 		g.migrarCobranca(hoje)
+		g.migrarPagamentoUnico(b.hoje())
 	}
 	return nil
 }
@@ -36,7 +38,7 @@ func (g *Grupo) migrarCobranca(hoje string) {
 		if !v.Cobranca && v.Valor == "" && v.Pix == "" {
 			continue
 		}
-		if g.Pagamento == nil && v.Cobranca && v.Data >= hoje {
+		if g.PagamentoUnico == nil && v.Cobranca && v.Data >= hoje {
 			c := &Cobranca{
 				Nome: v.Nome, Dia: v.Dia, Data: v.Data,
 				Valor: v.Valor, Pix: v.Pix, Favorecido: v.Favorecido,
@@ -50,12 +52,27 @@ func (g *Grupo) migrarCobranca(hoje string) {
 					c.Pagantes = append(c.Pagantes, Pagante{IDs: x.IDs, Nome: x.Nome})
 				}
 			}
-			g.Pagamento = c
+			g.PagamentoUnico = c
 		}
 		v.Cobranca, v.Valor, v.Pix, v.Favorecido = false, "", "", ""
 		for i := range v.Confirmados {
 			v.Confirmados[i].Pago = false
 		}
+	}
+}
+
+func (g *Grupo) migrarPagamentoUnico(hoje time.Time) {
+	c := g.PagamentoUnico
+	if c == nil {
+		return
+	}
+	g.PagamentoUnico = nil
+	if c.Data == "" {
+		c.Dia, c.Data = hoje.Format(formatoDia), hoje.Format(formatoData)
+	}
+	if g.Cobranca(c.Data) == nil {
+		g.Pagamentos = append(g.Pagamentos, c)
+		g.ordenarPagamentos()
 	}
 }
 

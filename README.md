@@ -34,6 +34,7 @@ Mesmo mecanismo do `copa-volei-bot`: conecta como **aparelho conectado** usando
 | `!volei 17/09` | monta a lista pro dia 17/09 (título `Volei — Dia 17/09`) |
 | `!volei churrasco 17/09` | lista com outro nome: `churrasco — Dia 17/09` |
 | `!volei 17/09 19h` / `!volei churrasco 17/09 19h30` | idem, com horário (`Volei — Dia 17/09 às 19h`) |
+| `!volei "churrasco"` / `!volei churrasco 19h` | dá um título à lista atual (sem mudar o dia), com horário opcional |
 | `!volei 19h` | marca o horário da lista atual (vale `19h`, `19h30`, `19:30`) |
 | `!volei semhora` | tira o horário (e o lembrete e a previsão) |
 | `!clima` | mostra na hora a previsão de chuva pro horário marcado |

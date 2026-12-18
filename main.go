@@ -278,10 +278,6 @@ func (b *Bot) aoReceber(evt *events.Message) {
 			}
 		}
 	}
-	novaCobranca := false
-	if cmd == "!temquepagar" && g.Pagamento == nil {
-		g.Pagamento, novaCobranca = &Cobranca{Confirmacao: true}, true
-	}
 	var alvo Alvo
 	if resposta > 0 {
 		if pendente != nil {
@@ -294,18 +290,37 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		if escolhido != nil {
 			alvo = *escolhido
 		} else {
-			a, opcoes, rotulos := g.decidirAlvo(cmd, resto, hoje)
-			if len(opcoes) > 0 {
-				b.guardar(&Pendente{chat: chat.String(), ids: remetente, cmd: cmd, texto: resto, etapa: perguntaAlvo, opcoes: opcoes})
+			d := g.decidirAlvo(cmd, resto, hoje)
+			if d.erro != "" {
 				b.mu.Unlock()
-				b.responder(chat, perguntaAlvoTexto(cmd, rotulos))
+				b.responder(chat, d.erro)
 				return
 			}
-			alvo = a
+			if len(d.opcoes) > 0 {
+				b.guardar(&Pendente{chat: chat.String(), ids: remetente, cmd: cmd, texto: resto, etapa: perguntaAlvo, opcoes: d.opcoes})
+				b.mu.Unlock()
+				b.responder(chat, perguntaAlvoTexto(cmd, d.rotulos))
+				return
+			}
+			alvo = d.alvo
+		}
+	}
+	novas := map[*Cobranca]bool{}
+	if cmd == "!temquepagar" {
+		for _, data := range alvo.Pags {
+			if g.Cobranca(data) == nil {
+				if dia, err := time.ParseInLocation(formatoData, data, hoje.Location()); err == nil {
+					c, _ := g.CobrancaDoDia(dia)
+					novas[c] = true
+				}
+			}
 		}
 	}
 	l := g.lista(alvo, todos)
 	vs := g.voleisDe(alvo)
+	cs := g.cobrancasDe(alvo)
+	var cobPub []*Cobranca
+	cobEspecifico := false
 	var aviso string
 	publica := true
 	abortou := cmd == "!abortarmissao" || cmd == "!abortarmissão"
@@ -315,7 +330,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		switch p := pendente; {
 		case p == nil:
 			publica = false
-		case p.pag && g.Pagamento == nil:
+		case p.pag && len(cs) == 0:
 			b.esquecer(p)
 			aviso, publica = semListaDePagamento, false
 		default:
@@ -333,7 +348,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 				g.Remover(x)
 			}
 		}
-	case (cmd == "!paguei" || cmd == "!naopaguei" || cmd == "!nãopaguei" || cmd == "!vou" || cmd == "!naovou" || cmd == "!ajustado") && g.Pagamento == nil:
+	case ehCobranca(cmd) && len(cs) == 0 && !ajudaCobranca(cmd, resto):
 		aviso, publica = semListaDePagamento, false
 	case comNome(cmd) && resto != "":
 		aviso, publica = b.iniciar(chat.String(), remetente, cmd, resto, l)
@@ -386,23 +401,43 @@ func (b *Bot) aoReceber(evt *events.Message) {
 			aviso, publica = g.Elenco.Config("do Volei", "!add", "!remove"), false
 		case "ajuda", "comandos":
 			aviso, publica = mensagemAjuda, false
+		default:
+			nome := normaliza(strings.TrimFunc(normaliza(strings.Join(campos, " ")), ehAspas))
+			for _, x := range vs {
+				x.Nome = nome
+				if temHora {
+					x.MarcarHora(hora)
+				}
+			}
 		}
 	case cmd == "!temquepagar":
-		aviso, publica = b.comandoCobranca(chat.String(), remetente, resto, l, g, hoje, novaCobranca)
-	case cmd == "!paguei":
-		aviso = g.Pagamento.Pagar(idsDoRemetente(evt.Info, info.Participants), nome)
-		publica = aviso == ""
-	case cmd == "!naopaguei" || cmd == "!nãopaguei":
-		g.Pagamento.Despagar(idsDoRemetente(evt.Info, info.Participants))
-	case cmd == "!vou":
-		aviso = g.Pagamento.Confirmar(idsDoRemetente(evt.Info, info.Participants), nome)
-		publica = aviso == ""
-	case cmd == "!naovou":
-		aviso = g.Pagamento.Desconfirmar(idsDoRemetente(evt.Info, info.Participants))
-		publica = aviso == ""
-	case cmd == "!ajustado":
-		aviso = g.Pagamento.Ajustar(idsDoRemetente(evt.Info, info.Participants))
-		publica = aviso == ""
+		aviso, cobPub = b.comandoCobranca(chat.String(), remetente, resto, l, g, cs, hoje, novas)
+		cobEspecifico, publica = true, len(cobPub) > 0
+	case cmd == "!paguei" || cmd == "!naopaguei" || cmd == "!nãopaguei" || cmd == "!vou" || cmd == "!naovou" || cmd == "!ajustado":
+		ids := idsDoRemetente(evt.Info, info.Participants)
+		var avisos []string
+		for _, c := range cs {
+			var erro string
+			switch cmd {
+			case "!paguei":
+				erro = c.Pagar(ids, nome)
+			case "!naopaguei", "!nãopaguei":
+				c.Despagar(ids)
+			case "!vou":
+				erro = c.Confirmar(ids, nome)
+			case "!naovou":
+				erro = c.Desconfirmar(ids)
+			case "!ajustado":
+				erro = c.Ajustar(ids)
+			}
+			if erro != "" {
+				avisos = append(avisos, prefixoCobranca(cs, c, erro))
+			} else {
+				cobPub = append(cobPub, c)
+			}
+		}
+		aviso = strings.Join(avisos, "\n")
+		cobEspecifico, publica = true, len(cobPub) > 0
 	default:
 		r := Vai
 		switch cmd {
@@ -415,11 +450,34 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		for _, x := range vs {
 			x.Marcar(ids, nome, r)
 		}
+		if len(cs) > 0 {
+			var avisos []string
+			for _, c := range cs {
+				var erro string
+				if r == Vai {
+					erro = c.Confirmar(ids, nome)
+				} else {
+					erro = c.Desconfirmar(ids)
+				}
+				if erro != "" {
+					avisos = append(avisos, prefixoCobranca(cs, c, erro))
+				} else {
+					cobPub = append(cobPub, c)
+				}
+			}
+			aviso = strings.Join(avisos, "\n")
+			cobEspecifico = true
+			if len(vs) == 0 && len(cobPub) == 0 {
+				publica = false
+			}
+		}
 	}
 	membros := l.membros
-	membrosPag := l.membros
-	if l.outra != nil {
-		membrosPag = l.outra.membros
+	membrosDe := map[*Cobranca][]Membro{}
+	for _, x := range append([]*Lista{l}, l.outras...) {
+		if x.c != nil {
+			membrosDe[x.c] = x.membros
+		}
 	}
 	type publicacao struct {
 		saida, chamada string
@@ -438,8 +496,14 @@ func (b *Bot) aoReceber(evt *events.Message) {
 					pubs = append(pubs, publicacao{x.Render(membros, hoje), x.Chamada(), &x.Historico})
 				}
 			}
-			if alvo.Pag && g.Pagamento != nil {
-				pubs = append(pubs, publicacao{g.Pagamento.Render(membrosPag, hoje), g.Pagamento.Chamada(), &g.Pagamento.Historico})
+			publicar := cs
+			if cobEspecifico {
+				publicar = cobPub
+			}
+			for _, c := range publicar {
+				if g.temCobranca(c) {
+					pubs = append(pubs, publicacao{c.Render(membrosDe[c], hoje), c.Chamada(), &c.Historico})
+				}
 			}
 		}
 	}
@@ -463,60 +527,105 @@ func (b *Bot) aoReceber(evt *events.Message) {
 
 const semListaDePagamento = "Não tem lista de pagamento. Manda `!temquepagar` (ou `!temquepagar 82,20`) pra criar."
 
-// comandoCobranca trata o que vem depois de !temquepagar: configurar a lista
-// (título, data, valor, Pix), mexer em quem está nela (add/remove) ou zerar,
-// fechar, config e ajuda. novo diz que a lista acabou de ser criada por esse
-// comando. Chamar com b.mu travado.
-func (b *Bot) comandoCobranca(chat string, ids []string, resto string, l *Lista, g *Grupo, hoje time.Time, novo bool) (string, bool) {
+func prefixoCobranca(cs []*Cobranca, c *Cobranca, texto string) string {
+	if len(cs) > 1 {
+		return "*" + c.rotulo() + "*: " + texto
+	}
+	return texto
+}
+
+func ajudaCobranca(cmd, resto string) bool {
+	if cmd != "!temquepagar" {
+		return false
+	}
+	sub := subDe(resto)
+	return sub == "ajuda" || sub == "comandos"
+}
+
+// comandoCobranca trata o que vem depois de !temquepagar nas listas de
+// pagamento cs: configurar (título, data, valor, Pix), mexer em quem está nelas
+// (add/remove), zerar, fechar, config e ajuda. novas são as listas que esse
+// comando acabou de criar. Devolve o aviso e as listas que devem ser mostradas
+// de novo. Chamar com b.mu travado.
+func (b *Bot) comandoCobranca(chat string, ids []string, resto string, l *Lista, g *Grupo, cs []*Cobranca, hoje time.Time, novas map[*Cobranca]bool) (string, []*Cobranca) {
 	campos := strings.Fields(resto)
 	sub, args := "", ""
 	if len(campos) > 0 {
 		sub = strings.ToLower(campos[0])
 		args = strings.TrimSpace(resto[len(campos[0]):])
 	}
-	desfazNovo := func() {
-		if novo {
-			g.Pagamento = nil
+	desfazNovas := func() {
+		for _, c := range cs {
+			if novas[c] {
+				g.RemoverCobranca(c)
+			}
 		}
 	}
 	switch sub {
+	case "ajuda", "comandos":
+		return mensagemAjuda, nil
 	case "":
-		if erro := g.Pagamento.Iniciar(); erro != "" {
-			return erro, false
+		var avisos []string
+		var pub []*Cobranca
+		for _, c := range cs {
+			if novas[c] {
+				pub = append(pub, c)
+				continue
+			}
+			if erro := c.Iniciar(); erro != "" {
+				avisos = append(avisos, prefixoCobranca(cs, c, erro))
+			} else {
+				pub = append(pub, c)
+			}
 		}
-		return "", true
+		return strings.Join(avisos, "\n"), pub
 	case "add", "adicionar", "remove", "remover":
 		cmd := cmdPagAdd
 		if strings.HasPrefix(sub, "rem") {
 			cmd = cmdPagRemove
 		}
 		if args == "" {
-			return pedirNome("!temquepagar " + sub), false
+			return pedirNome("!temquepagar " + sub), nil
 		}
-		return b.iniciar(chat, ids, cmd, args, l)
+		aviso, publica := b.iniciar(chat, ids, cmd, args, l)
+		if publica {
+			return aviso, cs
+		}
+		return aviso, nil
 	case "zerar":
-		g.Pagamento.Zerar()
-		return "", true
-	case "fechar", "encerrar":
-		desfazNovo()
-		if g.Pagamento == nil {
-			return semListaDePagamento, false
+		for _, c := range cs {
+			c.Zerar()
 		}
-		g.Pagamento = nil
-		return "Lista de pagamento encerrada. ✅ Manda `!temquepagar` pra criar outra.", false
+		return "", cs
+	case "fechar", "encerrar":
+		for _, c := range cs {
+			g.RemoverCobranca(c)
+		}
+		if len(cs) > 1 {
+			return "Listas de pagamento encerradas. ✅ Manda `!temquepagar` pra criar outra.", nil
+		}
+		return "Lista de pagamento encerrada. ✅ Manda `!temquepagar` pra criar outra.", nil
 	case "config":
-		aviso := g.Pagamento.Elenco.Config("do Pagamento", "!temquepagar add", "!temquepagar remove")
-		desfazNovo()
-		return aviso, false
-	case "ajuda", "comandos":
-		desfazNovo()
-		return mensagemAjuda, false
+		var partes []string
+		for _, c := range cs {
+			partes = append(partes, prefixoCobranca(cs, c, c.Elenco.Config("do Pagamento", "!temquepagar add", "!temquepagar remove")))
+		}
+		desfazNovas()
+		return strings.Join(partes, "\n\n"), nil
 	}
-	if erro := g.Pagamento.Configurar(resto, hoje); erro != "" {
-		desfazNovo()
-		return erro, false
+	var avisos []string
+	var pub []*Cobranca
+	for _, c := range cs {
+		if erro := c.Configurar(resto, hoje); erro != "" {
+			avisos = append(avisos, prefixoCobranca(cs, c, erro))
+			if novas[c] {
+				g.RemoverCobranca(c)
+			}
+		} else {
+			pub = append(pub, c)
+		}
 	}
-	return "", true
+	return strings.Join(avisos, "\n"), pub
 }
 
 func (b *Bot) publicar(ctx context.Context, chat, eu types.JID, h *Historico, texto, chamada string) {

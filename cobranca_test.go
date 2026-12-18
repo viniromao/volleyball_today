@@ -36,25 +36,26 @@ func TestListasSeparadas(t *testing.T) {
 	todos := []Membro{{IDs: []string{"1"}, Nome: "Luana"}, {IDs: []string{"2"}, Nome: "Jose"}}
 	g := &Grupo{}
 	v := g.Atual(hojeTeste)
-	g.Pagamento = &Cobranca{}
+	cob := &Cobranca{}
+	g.Pagamentos = []*Cobranca{cob}
 	b := &Bot{}
 
 	// !remove no vôlei não mexe no pagamento, e vice-versa
-	lv := listaDe(g, v, todos, false)
+	lv := listaDe(g, v, nil, todos)
 	if aviso, _ := lv.executar("!remove", []string{"jose"}, nil); aviso != "" {
 		t.Fatal(aviso)
 	}
-	lp := listaDe(g, v, todos, true)
+	lp := listaDe(g, nil, cob, todos)
 	if len(lp.membros) != 2 {
 		t.Fatalf("pagamento devia continuar com os 2: %v", lp.membros)
 	}
 	if aviso, _ := lp.executar(cmdPagRemove, []string{"luana"}, nil); aviso != "" {
 		t.Fatal(aviso)
 	}
-	if lv = listaDe(g, v, todos, false); len(lv.membros) != 1 || lv.membros[0].Nome != "Luana" {
+	if lv = listaDe(g, v, nil, todos); len(lv.membros) != 1 || lv.membros[0].Nome != "Luana" {
 		t.Fatalf("vôlei devia ter só a Luana: %v", lv.membros)
 	}
-	if lp = listaDe(g, v, todos, true); len(lp.membros) != 1 || lp.membros[0].Nome != "Jose" {
+	if lp = listaDe(g, nil, cob, todos); len(lp.membros) != 1 || lp.membros[0].Nome != "Jose" {
 		t.Fatalf("pagamento devia ter só o Jose: %v", lp.membros)
 	}
 
@@ -65,7 +66,7 @@ func TestListasSeparadas(t *testing.T) {
 	if len(v.Confirmados) != 0 {
 		t.Fatalf("pagar não devia mexer no vôlei: %v", v.Confirmados)
 	}
-	texto := g.Pagamento.Render(lp.membros, hojeTeste)
+	texto := cob.Render(lp.membros, hojeTeste)
 	if !strings.Contains(texto, "💰 Jose") || strings.Contains(texto, "Luana") || !strings.Contains(texto, "Pagaram: 1") {
 		t.Fatalf("pagamento:\n%s", texto)
 	}
@@ -74,7 +75,7 @@ func TestListasSeparadas(t *testing.T) {
 	}
 
 	// nome que não está na lista de pagamento: oferece adicionar (e só ali)
-	aviso, publica := b.iniciar("g", []string{"9"}, "!paguei", "fulano", listaDe(g, v, todos, true))
+	aviso, publica := b.iniciar("g", []string{"9"}, "!paguei", "fulano", listaDe(g, nil, cob, todos))
 	if publica || !strings.Contains(aviso, "não existe") {
 		t.Fatalf("%q", aviso)
 	}
@@ -82,11 +83,11 @@ func TestListasSeparadas(t *testing.T) {
 	if !p.pag {
 		t.Fatal("a pergunta devia ser da lista de pagamento")
 	}
-	if _, publica = b.responderPergunta(p, listaDe(g, v, todos, true), 1); !publica {
+	if _, publica = b.responderPergunta(p, listaDe(g, nil, cob, todos), 1); !publica {
 		t.Fatal("esperava publicar")
 	}
-	if len(g.Pagamento.Extras) != 1 || len(g.Extras) != 0 || len(g.Pagamento.Pagantes) != 2 {
-		t.Fatalf("extras pag %v vôlei %v pagantes %v", g.Pagamento.Extras, g.Extras, g.Pagamento.Pagantes)
+	if len(cob.Extras) != 1 || len(g.Extras) != 0 || len(cob.Pagantes) != 2 {
+		t.Fatalf("extras pag %v vôlei %v pagantes %v", cob.Extras, g.Extras, cob.Pagantes)
 	}
 }
 
@@ -103,7 +104,7 @@ func TestMigrarCobrancaAntiga(t *testing.T) {
 		t.Fatalf("formato antigo devia continuar valendo: %+v", g)
 	}
 	g.migrarCobranca("2026-11-05")
-	c := g.Pagamento
+	c := g.PagamentoUnico
 	if c == nil || c.Valor != "82,20" || c.Pix != "abc@x.com" || c.Nome != "churras" || len(c.Pagantes) != 1 || c.Pagantes[0].Nome != "Ana" || len(c.Extras) != 1 {
 		t.Fatalf("%+v", c)
 	}
@@ -119,7 +120,7 @@ func TestMigrarCobrancaAntiga(t *testing.T) {
 	// cobrança de dia que já passou some, como sumia antes
 	g2 := &Grupo{Votacoes: []*Votacao{{Data: "2026-11-01", Cobranca: true, Valor: "10,00"}}}
 	g2.migrarCobranca("2026-11-05")
-	if g2.Pagamento != nil || g2.Votacoes[0].Cobranca {
+	if g2.PagamentoUnico != nil || g2.Votacoes[0].Cobranca {
 		t.Fatal("cobrança velha devia sumir")
 	}
 }

@@ -30,16 +30,18 @@ const mensagemAjuda = "🏐 *Comandos do bot do Volei*\n\n" +
 	"• `!volei` — mostra (ou cria) a lista de hoje\n" +
 	"• `!volei 17/09` — cria a lista do dia 17/09 sem mexer nas outras. Ela vale até esse dia acabar. Pode ter vários voleis ao mesmo tempo\n" +
 	"• `!volei churrasco 17/09` — mesma coisa, com outro nome no título\n" +
+	"• `!volei \"churrasco\"` — dá um título à lista atual, sem mudar o dia (pode vir com horário: `!volei churrasco 19h`)\n" +
 	"• `!volei 17/09 19h` ou `!volei 19h` — marca o horário (vale `19h`, `19h30`, `19:30`). 2h antes o bot marca quem ainda não respondeu, e avisa a previsão de chuva 1h antes (e alerta com 2h a 4h se a chance for grande)\n" +
 	"• `!clima` — mostra na hora a previsão de chuva pro horário marcado\n" +
 	"• `!volei semhora` — tira o horário (e o lembrete e a previsão)\n" +
 	"• `!volei zerar` — limpa as respostas, mantendo dia e nome\n" +
 	"• `!abortarmissao` — cancela o evento (o de hoje volta do zero; o de outro dia some)\n" +
-	"Com mais de um vôlei, `!eu`, `!nao`, `!talvez`, `!volei 19h`, `!volei zerar` e `!abortarmissao` perguntam pra qual evento vale (ou se é pra todos). Com lista de pagamento aberta, `!add` e `!remove` perguntam se é pro vôlei, pro pagamento ou pros dois.\n\n" +
+	"Com mais de um vôlei, `!eu`, `!nao`, `!talvez`, `!volei 19h`, `!volei zerar`, `!volei \"título\"` e `!abortarmissao` perguntam pra qual evento vale (ou se é pra todos). Com lista de pagamento aberta, `!add` e `!remove` perguntam se é pro vôlei, pro pagamento ou pros dois.\n\n" +
 	"*Pagamento* (lista própria, separada do `!volei`)\n" +
 	"• `!temquepagar` — cria a lista de pagamento em *modo confirmação*. Mandar de novo, com valor total e pelo menos uma confirmação, começa a *cobrança*\n" +
-	"• `!vou` / `!vou Fulano` — confirma presença; o valor por pessoa é o total dividido pelos confirmados e muda conforme entra gente (também na cobrança)\n" +
-	"• `!naovou` / `!naovou Fulano` — tira a confirmação (quem já pagou só sai depois do `!naopaguei`)\n" +
+	"• `!temquepagar 21/12 400` — cria outra lista de pagamento, a do dia 21/12 (uma por data; pode ter várias ao mesmo tempo). Com mais de uma aberta, `!vou`, `!paguei`, `!ajustado`, `!temquepagar ...` e `!add`/`!remove` perguntam pra qual lista vale (ou se é pra todas)\n" +
+	"• `!eu` / `!vou` (e `!eu Fulano`) — confirma presença na lista de pagamento (com lista de pagamento aberta, `!eu` pergunta se é pro vôlei, pro pagamento ou pra tudo); o valor por pessoa é o total dividido pelos confirmados e muda conforme entra gente (também na cobrança)\n" +
+	"• `!nao` / `!naovou` — tira a confirmação (quem já pagou só sai depois do `!naopaguei`)\n" +
 	"• `!temquepagar 400` — define o valor *total* a dividir\n" +
 	"• `!temquepagar 400 fulano@email.com \"Fulano de Tal\"` — idem, com a chave Pix e o nome de quem recebe\n" +
 	"• `!temquepagar churrasco 17/09 400 chave \"Nome\"` — idem, com título e data. Tudo é opcional, nessa ordem, e o que não vier fica como estava\n" +
@@ -104,7 +106,7 @@ type Votacao struct {
 	Historico
 
 	// Só pra ler dados antigos: a cobrança morava dentro da votação. Carregar
-	// move isso pra lista de pagamento do grupo (Grupo.Pagamento).
+	// move isso pra lista de pagamento do grupo (Grupo.Pagamentos).
 	Cobranca   bool   `json:"cobranca,omitempty"`
 	Valor      string `json:"valor,omitempty"`
 	Pix        string `json:"pix,omitempty"`
@@ -125,8 +127,9 @@ type Elenco struct {
 }
 
 type Grupo struct {
-	Votacoes  []*Votacao `json:"votacoes"`
-	Pagamento *Cobranca  `json:"pagamento,omitempty"`
+	Votacoes       []*Votacao  `json:"votacoes"`
+	Pagamentos     []*Cobranca `json:"pagamentos,omitempty"`
+	PagamentoUnico *Cobranca   `json:"pagamento,omitempty"`
 	Elenco
 }
 

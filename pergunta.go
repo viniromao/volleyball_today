@@ -45,7 +45,7 @@ type Lista struct {
 	v       *Votacao
 	vs      []*Votacao
 	c       *Cobranca
-	outra   *Lista
+	outras  []*Lista
 	alvo    Alvo
 	todos   []Membro
 	membros []Membro
@@ -66,20 +66,21 @@ const (
 	cmdPagRemove = "p:remove"
 )
 
-// listaDe monta a Lista do vôlei ou, com pag, a de pagamento do grupo (que
-// pode ser nil se ainda não existe; quem chama só usa depois de criar).
-func listaDe(g *Grupo, v *Votacao, todos []Membro, pag bool) *Lista {
+// listaDe monta a Lista do vôlei v ou, com c, a da cobrança c.
+func listaDe(g *Grupo, v *Votacao, c *Cobranca, todos []Membro) *Lista {
 	l := &Lista{todos: todos}
-	if pag {
-		l.e, l.c = &Elenco{}, g.Pagamento
-		if g.Pagamento != nil {
-			l.e, l.r = &g.Pagamento.Elenco, g.Pagamento
-		}
+	if c != nil {
+		l.e, l.r, l.c = &c.Elenco, c, c
 	} else {
 		l.e, l.r, l.v = &g.Elenco, v, v
 	}
 	l.membros = l.e.Ajustar(todos)
 	return l
+}
+
+func listaVazia(todos []Membro) *Lista {
+	e := &Elenco{}
+	return &Lista{e: e, todos: todos, membros: e.Ajustar(todos)}
 }
 
 func comNome(cmd string) bool {
@@ -160,7 +161,7 @@ func (b *Bot) iniciar(chat string, ids []string, cmd, resto string, l *Lista) (s
 	if len(nomes) == 0 {
 		return pedirNome(cmd), false
 	}
-	p := &Pendente{chat: chat, ids: ids, cmd: cmd, palavras: resto, pag: ehCobranca(cmd), alvo: l.alvo}
+	p := &Pendente{chat: chat, ids: ids, cmd: cmd, palavras: resto, pag: ehCobranca(cmd) || (len(l.alvo.Pags) > 0 && !l.alvo.Vol), alvo: l.alvo}
 	if len(nomes) > 1 && !strings.ContainsFunc(resto, ehAspas) {
 		p.etapa = perguntaFormato
 		b.guardar(p)
@@ -261,8 +262,8 @@ func (l *Lista) executar(cmd string, nomes, criar []string) (string, bool) {
 		l.membros = l.e.Ajustar(l.todos)
 	}
 	mudou := len(erros) < len(nomes)
-	if l.outra != nil {
-		aviso, mudouOutra := l.outra.executar(cmd, nomes, criar)
+	for _, o := range l.outras {
+		aviso, mudouOutra := o.executar(cmd, nomes, criar)
 		if aviso != "" {
 			erros = append(erros, aviso)
 		}
@@ -272,6 +273,14 @@ func (l *Lista) executar(cmd string, nomes, criar []string) (string, bool) {
 }
 
 func (l *Lista) marcar(cmd, nome string, criar []string) string {
+	if l.c != nil {
+		switch cmd {
+		case "!eu":
+			cmd = "!vou"
+		case "!nao", "!não":
+			cmd = "!naovou"
+		}
+	}
 	if contem(criar, nome) {
 		if _, _, achou := buscar(l.r.linhas(l.membros), nome); !achou {
 			if erro := l.e.Incluir(l.membros, nome); erro != "" {
@@ -302,6 +311,9 @@ func (l *Lista) marcar(cmd, nome string, criar []string) string {
 			r = NaoVai
 		case "!talvez":
 			r = Talvez
+		}
+		if l.v == nil && len(l.vs) == 0 {
+			return ""
 		}
 		for _, v := range l.voleis() {
 			v.Marcar(ids, "", r)

@@ -10,7 +10,7 @@ func novaLista() (*Bot, *Lista) {
 	todos := []Membro{{IDs: []string{"1"}, Nome: "Luana"}, {IDs: []string{"2"}, Nome: "Jose"}}
 	g := &Grupo{}
 	v := g.Atual(time.Now())
-	return &Bot{}, listaDe(g, v, todos, false)
+	return &Bot{}, listaDe(g, v, nil, todos)
 }
 
 func TestVariasPalavrasPerguntaFormato(t *testing.T) {
