@@ -61,6 +61,7 @@ Mesmo mecanismo do `copa-volei-bot`: conecta como **aparelho conectado** usando
 | `!niver Fulano 26/11` | cadastra o de outra pessoa |
 | `!niver vini 26/11 luana 28/11` | vários de uma vez; quem não for achado no grupo, o bot pergunta se é pra adicionar (1 adiciona, 2 pula, 3 cancela tudo) |
 | `!niver proximo` | mostra o próximo aniversário e quantos dias faltam |
+| `!niver remove Fulano` | apaga o aniversário de alguém (`!niver remove` sozinho apaga o seu) |
 | `!niver` | lista os aniversários, com 🔴 em quem ainda não cadastrou |
 
 `!eu`, `!nao` e `!talvez` trocam a resposta quantas vezes a pessoa quiser — vale sempre a

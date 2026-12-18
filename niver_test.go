@@ -132,3 +132,22 @@ func TestProximoNiver(t *testing.T) {
 		t.Fatalf("amanhã %q", r)
 	}
 }
+
+func TestRemoverNiver(t *testing.T) {
+	b := &Bot{grupos: map[string]*Grupo{}}
+	g := b.grupo("g")
+	todos := membrosNiver()
+	hoje := dia(2026, 12, 18)
+	eu := []string{"1"}
+	g.cadastrarNiver([]string{"1"}, "Luana", 10, 1)
+	g.cadastrarNiver([]string{idExtra("Tia Maria")}, "Tia Maria", 1, 12)
+	if r := b.comandoNiver("g", eu, "Luana", "remove tia", todos, hoje); !strings.Contains(r, "Tia Maria") || len(g.Nivers) != 1 {
+		t.Fatalf("resposta %q nivers %+v", r, g.Nivers)
+	}
+	if r := b.comandoNiver("g", eu, "Luana", "remove jose", todos, hoje); !strings.Contains(r, "Não achei") || len(g.Nivers) != 1 {
+		t.Fatalf("resposta %q nivers %+v", r, g.Nivers)
+	}
+	if r := b.comandoNiver("g", eu, "Luana", "remove", todos, hoje); !strings.Contains(r, "seu") || len(g.Nivers) != 0 {
+		t.Fatalf("resposta %q nivers %+v", r, g.Nivers)
+	}
+}

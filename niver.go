@@ -42,7 +42,8 @@ const ajudaNiver = "🎂 *Aniversários*\n\n" +
 	"• `!niver Fulano 26/11` — cadastra o de outra pessoa (vale um pedaço do nome)\n" +
 	"• `!niver vini 26/11 luana 28/11` — vários de uma vez. Quem o bot não achar, ele pergunta se é pra adicionar\n" +
 	"• `!niver` — mostra a lista, com 🔴 em quem ainda não cadastrou\n" +
-	"• `!niver proximo` — mostra o próximo aniversário e quantos dias faltam\n\n" +
+	"• `!niver proximo` — mostra o próximo aniversário e quantos dias faltam\n" +
+	"• `!niver remove Fulano` — apaga o aniversário de alguém (`!niver remove` sozinho apaga o seu)\n\n" +
 	"Todo dia 1 o bot lista os aniversariantes do mês, e no dia do aniversário dá os parabéns."
 
 // lerNiver entende "26/11" como dia e mês, sem ano. 29/02 vale.
@@ -123,6 +124,35 @@ func (g *Grupo) ProximoNiver(todos []Membro, hoje time.Time) string {
 		return fmt.Sprintf("🎂 O próximo aniversário é *amanhã* (%s): %s!", data, quem)
 	}
 	return fmt.Sprintf("🎂 O próximo aniversário é dia *%s*: %s. Faltam %d dias!", data, quem, dias)
+}
+
+// removerNiver apaga o aniversário de quem bate com a busca ou, sem busca,
+// o de quem mandou.
+func (g *Grupo) removerNiver(busca string, ids []string, todos []Membro) string {
+	if busca == "" {
+		i := g.niverDe(ids)
+		if i < 0 {
+			return "Você não tem aniversário cadastrado."
+		}
+		g.Nivers = append(g.Nivers[:i], g.Nivers[i+1:]...)
+		return "🗑️ Apaguei o seu aniversário."
+	}
+	var linhas []linha
+	for _, p := range g.pessoasNiver(todos) {
+		if p.niver != nil {
+			linhas = append(linhas, linha{ids: p.niver.IDs, nome: nomeNiver(p)})
+		}
+	}
+	ln, erro, _ := buscar(linhas, busca)
+	if erro != "" {
+		return strings.Replace(erro, "Não achei ninguém", "Não achei aniversário de ninguém", 1)
+	}
+	i := g.niverDe(ln.ids)
+	if i < 0 {
+		return fmt.Sprintf("*%s* não tem aniversário cadastrado.", ln.nome)
+	}
+	g.Nivers = append(g.Nivers[:i], g.Nivers[i+1:]...)
+	return fmt.Sprintf("🗑️ Apaguei o aniversário de *%s*.", ln.nome)
 }
 
 func (g *Grupo) niverDe(ids []string) int {
@@ -287,6 +317,8 @@ func (b *Bot) comandoNiver(chat string, ids []string, nome, resto string, todos 
 		if len(campos) == 1 {
 			return g.ProximoNiver(todos, hoje)
 		}
+	case "remove", "remover", "apagar", "tirar":
+		return g.removerNiver(normaliza(strings.TrimFunc(normaliza(strings.Join(campos[1:], " ")), ehAspas)), ids, todos)
 	}
 	itens, erro := lerItensNiver(resto)
 	if erro != "" {
