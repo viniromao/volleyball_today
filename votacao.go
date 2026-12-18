@@ -59,7 +59,7 @@ const mensagemAjuda = "🏐 *Comandos do bot do Volei*\n\n" +
 	"• Nome composto vai entre aspas: `!add \"Jose Maria\"`. Sem aspas, o bot pergunta se `!add Jose Joao` é uma pessoa ou duas\n" +
 	"• `!volei config` — mostra quem foi removido e quem foi adicionado\n\n" +
 	"*Aniversários*\n" +
-	"• `!niver 26/11` — cadastra o seu aniversário; `!niver Fulano 26/11` cadastra o de outra pessoa\n" +
+	"• `!niver 26/11` — cadastra o seu aniversário; `!niver Fulano 26/11` cadastra o de outra pessoa; dá pra mandar vários: `!niver vini 26/11 luana 28/11`. Se não achar alguém, o bot pergunta se é pra adicionar\n" +
 	"• `!niver` — mostra a lista de aniversários (🔴 = ainda sem data)\n" +
 	"Todo dia 1 o bot lista os aniversariantes do mês e, no dia, dá os parabéns.\n\n" +
 	"• `!volei ajuda` — esta mensagem"

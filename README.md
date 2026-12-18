@@ -58,7 +58,8 @@ Mesmo mecanismo do `copa-volei-bot`: conecta como **aparelho conectado** usando
 | `!remove Jose` / `!remove "Jose Maria"` | tira alguém da lista de vez (ou apaga um nome adicionado com `!add`) |
 | `!volei config` | mostra quem está fora da lista e quem foi incluído à mão |
 | `!niver 26/11` | cadastra o seu aniversário |
-| `!niver Fulano 26/11` | cadastra o de outra pessoa (quem não está no grupo entra só pelo nome) |
+| `!niver Fulano 26/11` | cadastra o de outra pessoa |
+| `!niver vini 26/11 luana 28/11` | vários de uma vez; quem não for achado no grupo, o bot pergunta se é pra adicionar (1 adiciona, 2 pula, 3 cancela tudo) |
 | `!niver` | lista os aniversários, com 🔴 em quem ainda não cadastrou |
 
 `!eu`, `!nao` e `!talvez` trocam a resposta quantas vezes a pessoa quiser — vale sempre a

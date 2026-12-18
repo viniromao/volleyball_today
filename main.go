@@ -250,9 +250,22 @@ func (b *Bot) aoReceber(evt *events.Message) {
 		nome = b.nomeDe(ctx, evt.Info.Sender, evt.Info.SenderAlt)
 	}
 
+	if resposta > 0 {
+		b.mu.Lock()
+		if p := b.pendenteDe(chat.String(), remetente); p != nil && p.etapa == perguntaNiver {
+			texto := b.responderNiver(p, b.grupo(chat.String()), resposta)
+			if err := b.Salvar(); err != nil {
+				fmt.Fprintln(os.Stderr, "erro ao salvar:", err)
+			}
+			b.mu.Unlock()
+			b.responder(chat, texto)
+			return
+		}
+		b.mu.Unlock()
+	}
 	if cmd == "!niver" {
 		b.mu.Lock()
-		texto := b.grupo(chat.String()).comandoNiver(resto, idsDoRemetente(evt.Info, info.Participants), nome, todos, b.hoje())
+		texto := b.comandoNiver(chat.String(), idsDoRemetente(evt.Info, info.Participants), nome, resto, todos, b.hoje())
 		if err := b.Salvar(); err != nil {
 			fmt.Fprintln(os.Stderr, "erro ao salvar:", err)
 		}

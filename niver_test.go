@@ -21,40 +21,64 @@ func dia(a, m, d int) time.Time {
 }
 
 func TestNiverProprioEDeOutro(t *testing.T) {
-	g := &Grupo{}
+	b := &Bot{grupos: map[string]*Grupo{}}
+	g := b.grupo("g")
 	todos := membrosNiver()
 	hoje := dia(2026, 12, 18)
-	if r := g.comandoNiver("26/11", []string{"1"}, "Luana", todos, hoje); !strings.Contains(r, "26/11") {
+	eu := []string{"1"}
+	if r := b.comandoNiver("g", eu, "Luana", "26/11", todos, hoje); !strings.Contains(r, "26/11") {
 		t.Fatalf("resposta %q", r)
 	}
-	if r := g.comandoNiver("jo 3/1", []string{"1"}, "Luana", todos, hoje); !strings.Contains(r, "Jose") {
+	if r := b.comandoNiver("g", eu, "Luana", "jo 3/1", todos, hoje); !strings.Contains(r, "Jose") {
 		t.Fatalf("resposta %q", r)
-	}
-	if r := g.comandoNiver(`"Tia Maria" 29/02`, []string{"1"}, "Luana", todos, hoje); !strings.Contains(r, "Tia Maria") {
-		t.Fatalf("resposta %q", r)
-	}
-	if len(g.Nivers) != 3 {
-		t.Fatalf("nivers %+v", g.Nivers)
 	}
 	// recadastrar troca a data, não duplica
-	g.comandoNiver("27/11", []string{"1"}, "Luana", todos, hoje)
-	if len(g.Nivers) != 3 || g.Nivers[0].Dia != 27 {
+	b.comandoNiver("g", eu, "Luana", "27/11", todos, hoje)
+	if len(g.Nivers) != 2 || g.Nivers[0].Dia != 27 {
 		t.Fatalf("nivers %+v", g.Nivers)
 	}
-	if r := g.comandoNiver("31/02", []string{"1"}, "Luana", todos, hoje); !strings.Contains(r, "não é uma data") {
+	if r := b.comandoNiver("g", eu, "Luana", "31/02", todos, hoje); !strings.Contains(r, "não é uma data") {
 		t.Fatalf("resposta %q", r)
 	}
-	if r := g.comandoNiver("Jose", []string{"1"}, "Luana", todos, hoje); !strings.Contains(r, "Faltou a data") {
+	if r := b.comandoNiver("g", eu, "Luana", "Jose", todos, hoje); !strings.Contains(r, "Faltou a data") {
 		t.Fatalf("resposta %q", r)
 	}
 }
 
-func TestListaNiverMarcaQuemFalta(t *testing.T) {
-	g := &Grupo{}
+func TestNiverVariosEPerguntaSeAdiciona(t *testing.T) {
+	b := &Bot{grupos: map[string]*Grupo{}}
+	g := b.grupo("g")
 	todos := membrosNiver()
 	hoje := dia(2026, 12, 18)
-	g.comandoNiver("10/01", []string{"1"}, "Luana", todos, hoje)
-	g.comandoNiver("Tia 20/12", []string{"1"}, "Luana", todos, hoje)
+	eu := []string{"1"}
+	r := b.comandoNiver("g", eu, "Luana", `luana 26/11 "Tia Maria" 29/02 Primo 01/05 jose 28/11`, todos, hoje)
+	if !strings.Contains(r, "Tia Maria") || len(g.Nivers) != 0 {
+		t.Fatalf("esperava pergunta sobre Tia Maria, veio %q (nivers %+v)", r, g.Nivers)
+	}
+	p := b.pendenteDe("g", eu)
+	if p == nil || p.etapa != perguntaNiver {
+		t.Fatal("pergunta devia estar aberta")
+	}
+	if r = b.responderNiver(p, g, 1); !strings.Contains(r, "Primo") {
+		t.Fatalf("esperava pergunta sobre Primo, veio %q", r)
+	}
+	r = b.responderNiver(p, g, 2)
+	if len(g.Nivers) != 3 || !strings.Contains(r, "Tia Maria") || strings.Contains(r, "Primo") || b.pendenteDe("g", eu) != nil {
+		t.Fatalf("resposta %q nivers %+v", r, g.Nivers)
+	}
+	// cancelar não grava nada
+	b.comandoNiver("g", eu, "Luana", "Fulano 01/01", todos, hoje)
+	if r = b.responderNiver(b.pendenteDe("g", eu), g, 3); r != cancelado || len(g.Nivers) != 3 {
+		t.Fatalf("resposta %q nivers %+v", r, g.Nivers)
+	}
+}
+
+func TestListaNiverMarcaQuemFalta(t *testing.T) {
+	todos := membrosNiver()
+	hoje := dia(2026, 12, 18)
+	g := &Grupo{}
+	g.cadastrarNiver([]string{"1"}, "Luana", 10, 1)
+	g.cadastrarNiver([]string{idExtra("Tia")}, "Tia", 20, 12)
 	l := g.ListaNiver(todos, hoje)
 	if !strings.Contains(l, "🔴 Jose") || strings.Contains(l, "Bot") {
 		t.Fatalf("lista %q", l)
@@ -67,8 +91,8 @@ func TestListaNiverMarcaQuemFalta(t *testing.T) {
 func TestMesEParabens(t *testing.T) {
 	g := &Grupo{}
 	todos := membrosNiver()
-	g.comandoNiver("05/03", []string{"1"}, "Luana", todos, dia(2026, 12, 18))
-	g.comandoNiver("Tia 29/02", []string{"1"}, "Luana", todos, dia(2026, 12, 18))
+	g.cadastrarNiver([]string{"1"}, "Luana", 5, 3)
+	g.cadastrarNiver([]string{idExtra("Tia")}, "Tia", 29, 2)
 	if m := g.MensagemMes(todos, dia(2027, 3, 1)); !strings.Contains(m, "março") || !strings.Contains(m, "Luana") || strings.Contains(m, "Tia") {
 		t.Fatalf("mês %q", m)
 	}

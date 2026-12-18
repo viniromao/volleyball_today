@@ -39,7 +39,8 @@ var nomesMes = []string{"", "janeiro", "fevereiro", "março", "abril", "maio", "
 
 const ajudaNiver = "🎂 *Aniversários*\n\n" +
 	"• `!niver 26/11` — cadastra o seu aniversário\n" +
-	"• `!niver Fulano 26/11` — cadastra o de outra pessoa (vale um pedaço do nome; quem não está no grupo entra só pelo nome)\n" +
+	"• `!niver Fulano 26/11` — cadastra o de outra pessoa (vale um pedaço do nome)\n" +
+	"• `!niver vini 26/11 luana 28/11` — vários de uma vez. Quem o bot não achar, ele pergunta se é pra adicionar\n" +
 	"• `!niver` — mostra a lista, com 🔴 em quem ainda não cadastrou\n\n" +
 	"Todo dia 1 o bot lista os aniversariantes do mês, e no dia do aniversário dá os parabéns."
 
@@ -188,8 +189,44 @@ func (g *Grupo) ListaNiver(todos []Membro, hoje time.Time) string {
 	return b.String()
 }
 
-// comandoNiver trata o !niver. ids e nome são de quem mandou.
-func (g *Grupo) comandoNiver(resto string, ids []string, nome string, todos []Membro, hoje time.Time) string {
+// itemNiver é um par nome + data de um !niver. ids vazio quer dizer que a
+// pessoa não foi achada e o bot ainda vai perguntar se é pra adicionar.
+type itemNiver struct {
+	busca    string
+	ids      []string
+	nome     string
+	dia, mes int
+}
+
+// lerItensNiver separa "vini 26/11 luana 28/11" em pares nome + data. Data sem
+// nome antes é de quem mandou.
+func lerItensNiver(resto string) ([]itemNiver, string) {
+	var itens []itemNiver
+	var nome []string
+	for _, t := range strings.Fields(resto) {
+		if !reData.MatchString(t) {
+			nome = append(nome, t)
+			continue
+		}
+		dia, mes, ok := lerNiver(t)
+		if !ok {
+			return nil, fmt.Sprintf("*%s* não é uma data que existe. Manda no formato dia/mês, tipo `!niver 26/11`.", t)
+		}
+		busca := normaliza(strings.TrimFunc(normaliza(strings.Join(nome, " ")), ehAspas))
+		itens = append(itens, itemNiver{busca: busca, dia: dia, mes: mes})
+		nome = nil
+	}
+	if len(nome) > 0 {
+		sobra := normaliza(strings.TrimFunc(strings.Join(nome, " "), ehAspas))
+		return nil, fmt.Sprintf("Faltou a data de *%s*. Manda `!niver 26/11` pro seu, `!niver Fulano 26/11` pro de outra pessoa ou `!niver Fulano 26/11 Ciclano 28/11` pra vários.", sobra)
+	}
+	return itens, ""
+}
+
+// comandoNiver trata o !niver. ids e nome são de quem mandou. Chamar com
+// b.mu travado.
+func (b *Bot) comandoNiver(chat string, ids []string, nome, resto string, todos []Membro, hoje time.Time) string {
+	g := b.grupo(chat)
 	campos := strings.Fields(resto)
 	if len(campos) == 0 {
 		return g.ListaNiver(todos, hoje)
@@ -198,33 +235,87 @@ func (g *Grupo) comandoNiver(resto string, ids []string, nome string, todos []Me
 	case "ajuda", "comandos":
 		return ajudaNiver
 	}
-	ultimo := campos[len(campos)-1]
-	dia, mes, ok := lerNiver(ultimo)
-	if !ok {
-		if reData.MatchString(ultimo) {
-			return fmt.Sprintf("*%s* não é uma data que existe. Manda no formato dia/mês, tipo `!niver 26/11`.", ultimo)
-		}
-		return "Faltou a data. Manda `!niver 26/11` pro seu ou `!niver Fulano 26/11` pro de outra pessoa."
-	}
-	busca := strings.TrimFunc(normaliza(strings.Join(campos[:len(campos)-1], " ")), ehAspas)
-	busca = normaliza(busca)
-	if busca == "" {
-		g.cadastrarNiver(ids, nome, dia, mes)
-		return fmt.Sprintf("🎂 Anotado, %s: seu aniversário é dia *%02d/%02d*!", nome, dia, mes)
+	itens, erro := lerItensNiver(resto)
+	if erro != "" {
+		return erro
 	}
 	var linhas []linha
 	for _, p := range g.pessoasNiver(todos) {
 		linhas = append(linhas, linha{ids: p.m.IDs, nome: nomeNiver(p)})
 	}
-	ln, erro, achou := buscar(linhas, busca)
-	if erro != "" && achou {
-		return erro
+	for i := range itens {
+		it := &itens[i]
+		if it.busca == "" {
+			it.ids, it.nome = ids, nome
+			continue
+		}
+		ln, erro, achou := buscar(linhas, it.busca)
+		if achou && erro != "" {
+			return erro
+		}
+		if achou {
+			it.ids, it.nome = ln.ids, ln.nome
+		}
 	}
-	if !achou {
-		ln = linha{ids: []string{idExtra(busca)}, nome: busca}
+	p := &Pendente{chat: chat, ids: ids, cmd: "!niver", etapa: perguntaNiver, nivers: itens}
+	return b.seguirNiver(p, g)
+}
+
+// seguirNiver pergunta sobre o próximo nome que não foi achado ou, se não
+// sobrou nenhum, grava tudo.
+func (b *Bot) seguirNiver(p *Pendente, g *Grupo) string {
+	for _, it := range p.nivers {
+		if len(it.ids) == 0 {
+			b.guardar(p)
+			return fmt.Sprintf("Não achei *%s* no grupo nem na lista de aniversários. Quer adicionar? Responde com o número:\n1. Sim, adicionar *%s* (%02d/%02d)\n2. Não, pular esse\n3. Cancelar tudo", it.busca, it.busca, it.dia, it.mes)
+		}
 	}
-	g.cadastrarNiver(ln.ids, ln.nome, dia, mes)
-	return fmt.Sprintf("🎂 Anotado: o aniversário de *%s* é dia *%02d/%02d*!", ln.nome, dia, mes)
+	b.esquecer(p)
+	var feitos []itemNiver
+	for _, it := range p.nivers {
+		if it.nome == "" {
+			continue // pulado
+		}
+		g.cadastrarNiver(it.ids, it.nome, it.dia, it.mes)
+		feitos = append(feitos, it)
+	}
+	switch len(feitos) {
+	case 0:
+		return "Ok, não cadastrei ninguém. 👍"
+	case 1:
+		return fmt.Sprintf("🎂 Anotado: o aniversário de *%s* é dia *%02d/%02d*!", feitos[0].nome, feitos[0].dia, feitos[0].mes)
+	}
+	var s strings.Builder
+	s.WriteString("🎂 Anotado!\n")
+	for _, it := range feitos {
+		fmt.Fprintf(&s, "\n• *%s* — %02d/%02d", it.nome, it.dia, it.mes)
+	}
+	return s.String()
+}
+
+// responderNiver trata o número da pergunta de adicionar alguém. Chamar com
+// b.mu travado.
+func (b *Bot) responderNiver(p *Pendente, g *Grupo, n int) string {
+	i := 0
+	for i < len(p.nivers) && len(p.nivers[i].ids) > 0 {
+		i++
+	}
+	if i == len(p.nivers) {
+		return b.seguirNiver(p, g)
+	}
+	it := &p.nivers[i]
+	switch n {
+	case 1:
+		it.ids, it.nome = []string{idExtra(it.busca)}, it.busca
+	case 2:
+		it.ids, it.nome = []string{"pulado"}, ""
+	case 3:
+		b.esquecer(p)
+		return cancelado
+	default:
+		return "Responde com 1, 2 ou 3."
+	}
+	return b.seguirNiver(p, g)
 }
 
 // MensagemMes é a lista do dia 1 com quem faz aniversário no mês. Vazia se

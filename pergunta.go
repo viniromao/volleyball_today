@@ -16,6 +16,7 @@ const (
 	perguntaFormato etapa = iota
 	perguntaCriar
 	perguntaAlvo
+	perguntaNiver
 )
 
 // Pendente é uma pergunta que o bot fez e está esperando a resposta
@@ -33,6 +34,7 @@ type Pendente struct {
 	nomes    []string
 	faltam   []string
 	criar    []string
+	nivers   []itemNiver
 	expira   time.Time
 }
 
