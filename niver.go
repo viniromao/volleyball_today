@@ -172,7 +172,7 @@ func (g *Grupo) ListaNiver(todos []Membro, hoje time.Time) string {
 	} else {
 		b.WriteString("\n")
 		for _, p := range com {
-			marca := "🎈"
+			marca := "🎂"
 			if p.niver.eHoje(hoje) {
 				marca = "🥳"
 			}
