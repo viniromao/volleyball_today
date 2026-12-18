@@ -41,7 +41,8 @@ const ajudaNiver = "🎂 *Aniversários*\n\n" +
 	"• `!niver 26/11` — cadastra o seu aniversário\n" +
 	"• `!niver Fulano 26/11` — cadastra o de outra pessoa (vale um pedaço do nome)\n" +
 	"• `!niver vini 26/11 luana 28/11` — vários de uma vez. Quem o bot não achar, ele pergunta se é pra adicionar\n" +
-	"• `!niver` — mostra a lista, com 🔴 em quem ainda não cadastrou\n\n" +
+	"• `!niver` — mostra a lista, com 🔴 em quem ainda não cadastrou\n" +
+	"• `!niver proximo` — mostra o próximo aniversário e quantos dias faltam\n\n" +
 	"Todo dia 1 o bot lista os aniversariantes do mês, e no dia do aniversário dá os parabéns."
 
 // lerNiver entende "26/11" como dia e mês, sem ano. 29/02 vale.
@@ -72,6 +73,56 @@ func (n Niver) eHoje(hoje time.Time) bool {
 	}
 	bissexto := time.Date(hoje.Year(), 2, 29, 0, 0, 0, 0, time.UTC).Day() == 29
 	return n.Dia == 29 && n.Mes == 2 && !bissexto && d == 28 && m == 2
+}
+
+// proxima é a próxima vez que o aniversário cai, contando hoje.
+func (n Niver) proxima(hoje time.Time) time.Time {
+	for ano := hoje.Year(); ; ano++ {
+		dia := n.Dia
+		if n.Dia == 29 && n.Mes == 2 && time.Date(ano, 2, 29, 0, 0, 0, 0, time.UTC).Day() != 29 {
+			dia = 28
+		}
+		d := time.Date(ano, time.Month(n.Mes), dia, 0, 0, 0, 0, hoje.Location())
+		if !d.Before(hoje) {
+			return d
+		}
+	}
+}
+
+// ProximoNiver mostra quem faz o próximo aniversário (pode ser mais de uma
+// pessoa no mesmo dia) e quantos dias faltam.
+func (g *Grupo) ProximoNiver(todos []Membro, hoje time.Time) string {
+	var quando time.Time
+	var nomes []string
+	for _, p := range g.pessoasNiver(todos) {
+		if p.niver == nil {
+			continue
+		}
+		d := p.niver.proxima(hoje)
+		switch {
+		case len(nomes) == 0 || d.Before(quando):
+			quando, nomes = d, []string{nomeNiver(p)}
+		case d.Equal(quando):
+			nomes = append(nomes, nomeNiver(p))
+		}
+	}
+	if len(nomes) == 0 {
+		return "Ninguém cadastrou aniversário ainda. Manda `!niver 26/11` pra cadastrar o seu. 🎂"
+	}
+	sort.Slice(nomes, func(i, j int) bool { return simplifica(nomes[i]) < simplifica(nomes[j]) })
+	quem := "*" + nomes[0] + "*"
+	if len(nomes) > 1 {
+		quem = "*" + strings.Join(nomes[:len(nomes)-1], "*, *") + "* e *" + nomes[len(nomes)-1] + "*"
+	}
+	dias := int(quando.Sub(hoje).Hours()/24 + 0.5)
+	data := quando.Format(formatoDia)
+	switch dias {
+	case 0:
+		return fmt.Sprintf("🥳 O próximo aniversário é *hoje* (%s): %s! Bora dar os parabéns! 🎉", data, quem)
+	case 1:
+		return fmt.Sprintf("🎂 O próximo aniversário é *amanhã* (%s): %s!", data, quem)
+	}
+	return fmt.Sprintf("🎂 O próximo aniversário é dia *%s*: %s. Faltam %d dias!", data, quem, dias)
 }
 
 func (g *Grupo) niverDe(ids []string) int {
@@ -234,6 +285,10 @@ func (b *Bot) comandoNiver(chat string, ids []string, nome, resto string, todos 
 	switch strings.ToLower(campos[0]) {
 	case "ajuda", "comandos":
 		return ajudaNiver
+	case "proximo", "próximo", "proximos", "próximos":
+		if len(campos) == 1 {
+			return g.ProximoNiver(todos, hoje)
+		}
 	}
 	itens, erro := lerItensNiver(resto)
 	if erro != "" {

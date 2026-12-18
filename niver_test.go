@@ -111,3 +111,24 @@ func TestMesEParabens(t *testing.T) {
 		t.Fatalf("2028 é bissexto, não devia ter parabéns em 28/02: %q", texto)
 	}
 }
+
+func TestProximoNiver(t *testing.T) {
+	g := &Grupo{}
+	todos := membrosNiver()
+	if r := g.ProximoNiver(todos, dia(2026, 12, 18)); !strings.Contains(r, "Ninguém") {
+		t.Fatalf("vazio %q", r)
+	}
+	g.cadastrarNiver([]string{"1"}, "Luana", 10, 1)
+	g.cadastrarNiver([]string{"2"}, "Jose", 10, 1)
+	g.cadastrarNiver([]string{idExtra("Tia")}, "Tia", 1, 12)
+	r := g.ProximoNiver(todos, dia(2026, 12, 18))
+	if !strings.Contains(r, "10/01") || !strings.Contains(r, "*Jose* e *Luana*") || !strings.Contains(r, "23 dias") {
+		t.Fatalf("próximo %q", r)
+	}
+	if r := g.ProximoNiver(todos, dia(2027, 1, 10)); !strings.Contains(r, "hoje") {
+		t.Fatalf("hoje %q", r)
+	}
+	if r := g.ProximoNiver(todos, dia(2027, 11, 30)); !strings.Contains(r, "amanhã") || !strings.Contains(r, "Tia") {
+		t.Fatalf("amanhã %q", r)
+	}
+}
