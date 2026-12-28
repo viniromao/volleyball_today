@@ -37,7 +37,8 @@ Mesmo mecanismo do `copa-volei-bot`: conecta como **aparelho conectado** usando
 | `!volei "churrasco"` / `!volei churrasco 19h` | dá um título à lista atual (sem mudar o dia), com horário opcional |
 | `!volei 19h` | marca o horário da lista atual (vale `19h`, `19h30`, `19:30`) |
 | `!volei semhora` | tira o horário (e o lembrete e a previsão) |
-| `!clima` | mostra na hora a previsão de chuva pro horário marcado |
+| `!tempo` | mostra na hora a previsão de chuva pro horário marcado |
+| `!clima` | explica o clima de São Paulo (que não é a mesma coisa que o tempo) |
 | `!volei ajuda` | mostra todos os comandos com explicação (também `!volei comandos`) |
 | `!volei zerar` | limpa os confirmados do dia |
 | `!eu` | confirma presença |

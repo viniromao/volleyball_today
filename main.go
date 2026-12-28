@@ -210,7 +210,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	remetente := usuarios(evt.Info.Sender, evt.Info.SenderAlt)
 	resposta := 0
 	switch cmd {
-	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", "!clima", "!niver":
+	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", "!clima", "!tempo", "!niver":
 	default:
 		n, err := strconv.Atoi(texto)
 		if err != nil || n <= 0 || strconv.Itoa(n) != texto {
@@ -233,6 +233,11 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	}
 
 	if cmd == "!clima" {
+		b.responder(chat, mensagemClimaSP)
+		return
+	}
+
+	if cmd == "!tempo" {
 		b.climaSobDemanda(chat)
 		return
 	}

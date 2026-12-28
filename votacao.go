@@ -32,7 +32,8 @@ const mensagemAjuda = "🏐 *Comandos do bot do Volei*\n\n" +
 	"• `!volei churrasco 17/09` — mesma coisa, com outro nome no título\n" +
 	"• `!volei \"churrasco\"` — dá um título à lista atual, sem mudar o dia (pode vir com horário: `!volei churrasco 19h`)\n" +
 	"• `!volei 17/09 19h` ou `!volei 19h` — marca o horário (vale `19h`, `19h30`, `19:30`). 2h antes o bot marca quem ainda não respondeu, e avisa a previsão de chuva 1h antes (e alerta com 2h a 4h se a chance for grande)\n" +
-	"• `!clima` — mostra na hora a previsão de chuva pro horário marcado\n" +
+	"• `!tempo` — mostra na hora a previsão de chuva pro horário marcado\n" +
+	"• `!clima` — explica o clima de São Paulo (que não é a mesma coisa que o tempo)\n" +
 	"• `!volei semhora` — tira o horário (e o lembrete e a previsão)\n" +
 	"• `!volei zerar` — limpa as respostas, mantendo dia e nome\n" +
 	"• `!abortarmissao` — cancela o evento (o de hoje volta do zero; o de outro dia some)\n" +
