@@ -276,7 +276,7 @@ func (b *Bot) climaAgora() {
 }
 
 const mensagemClimaSP = "🌎 O clima de São Paulo é *subtropical úmido de altitude*: verão quente e chuvoso, inverno ameno e mais seco.\n\n" +
-	"Se você quer saber se vai chover no vôlei, isso é o *tempo*. Manda `!tempo`. 🤓☝️"
+	"Se você quer saber se vai chover no vôlei, manda `!tempo`. 🏐"
 
 // climaSobDemanda responde ao !tempo com a previsão pro horário do evento
 // atual, sem esperar a janela de 1h e sem gastar os avisos automáticos.
