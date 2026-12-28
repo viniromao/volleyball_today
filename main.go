@@ -210,7 +210,7 @@ func (b *Bot) aoReceber(evt *events.Message) {
 	cmd := strings.ToLower(campos[0])
 	remetente := usuarios(evt.Info.Sender, evt.Info.SenderAlt)
 	resposta := 0
-	ovo := simplifica(cmd)
+	ovo := nomeOvo(cmd)
 	switch cmd {
 	case "!eu", "!nao", "!não", "!volei", "!vôlei", "!abortarmissao", "!abortarmissão", "!add", "!remove", "!talvez", "!temquepagar", "!paguei", "!naopaguei", "!nãopaguei", "!vou", "!naovou", "!ajustado", "!clima", "!tempo", "!niver":
 	default:
